@@ -1,0 +1,5 @@
+# Development and test dependencies (not needed in production).
+-r requirements.txt
+pytest>=8.0,<10.0
+# HTTP client used by FastAPI's TestClient (Starlette now recommends httpx2 over httpx).
+httpx2>=2.13,<3.0

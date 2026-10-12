@@ -1,0 +1,99 @@
+# Architecture: Food Intelligence
+
+## Overview
+
+```
+                 Browser (React SPA)
+                        │  HTTP: /  and  /api/*
+                        ▼
+ ┌──────────────────────────────────────────────┐
+ │ Development: Vite dev server :5173            │
+ │   - serves the React app with hot reload      │
+ │   - proxies /api/* → FastAPI :8000            │
+ │                                               │
+ │ Production:  Reverse proxy (e.g. Nginx)       │
+ │   - serves frontend/dist (static files)       │
+ │   - proxies /api/* → FastAPI (Uvicorn)        │
+ └──────────────────────────────────────────────┘
+                        │
+                        ▼
+              FastAPI backend (Python)
+                        │  SQLAlchemy (psycopg 3)
+                        ▼
+                   PostgreSQL
+                        (later: external LLM API for the chatbot,
+                         called only from the backend)
+```
+
+## Components
+
+### Frontend (`frontend/`)
+- **React 19 + TypeScript**, bundled by **Vite 8**.
+- **Tailwind CSS v4** through the official `@tailwindcss/vite` plugin. With v4 there's no
+  `tailwind.config.js` or PostCSS config; `src/index.css` contains `@import 'tailwindcss';`.
+- `src/lib/api.ts` is the single place that knows the API base URL. It reads `VITE_API_BASE_URL`
+  (empty = same origin). All feature code should call the API through this module.
+- Builds to static files in `frontend/dist/`, which any static web server can host.
+
+### Backend (`backend/`)
+- **FastAPI** app created by `create_app()` in `app/main.py` (factory pattern, which makes testing and
+  configuration overrides easy).
+- **All routes live under `/api`** (`API_PREFIX`). This lets one domain serve both the SPA and the API
+  behind a reverse proxy without path clashes. API docs: `/api/docs`, schema: `/api/openapi.json`.
+- `app/config.py` uses **pydantic-settings**: every setting comes from an environment variable
+  or a git-ignored `.env` file. Nothing secret is in source code.
+- Routers live in `app/api/` (one module per feature area). Planned additions:
+  `app/models/` (SQLAlchemy), `app/schemas/` (Pydantic), `app/services/` (business logic),
+  `app/db.py` (engine/session), `alembic/` (migrations).
+- Served by **Uvicorn** (ASGI).
+
+### Database
+- **PostgreSQL**, accessed with SQLAlchemy 2 and the psycopg 3 driver
+  (`postgresql+psycopg://...` URLs). Schema changes will be managed with Alembic migrations.
+- Not connected yet (Phase 2). `DATABASE_URL` is already part of the settings.
+
+## API conventions
+- JSON over HTTP, prefix `/api`, plural resource nouns (e.g. `/api/recipes`, `/api/ingredients`).
+- Pydantic models define every request/response, so OpenAPI docs are generated automatically.
+- `GET /api/health`: liveness check (no external dependencies). Phase 2 will add a readiness check
+  that also verifies the database.
+
+## Configuration
+
+| Variable | Where | Purpose |
+|---|---|---|
+| `APP_NAME`, `ENVIRONMENT`, `DEBUG` | backend | Basic app metadata/behaviour |
+| `CORS_ORIGINS` | backend | Comma-separated browser origins allowed to call the API |
+| `DATABASE_URL` | backend | PostgreSQL connection string (secret) |
+| `AI_API_KEY` (future) | backend | LLM provider key (secret, backend only) |
+| `VITE_API_BASE_URL` | frontend (build time) | API origin if not same-origin |
+| `VITE_DEV_PROXY_TARGET` | frontend (dev only) | Where the dev server proxies `/api` |
+
+## Deployment design (target: Phase 8)
+
+The structure was chosen so that production differs from development only in configuration:
+
+1. **Frontend**: `npm run build` → upload/serve `frontend/dist/` (Nginx, or a static host).
+   Configure SPA fallback (`try_files $uri /index.html`) so client-side routes work.
+2. **Backend**: run `uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers N`
+   (or Gunicorn with Uvicorn workers) in a container or as a system service, with production env vars.
+3. **Reverse proxy** on one domain: `/` → static frontend, `/api/` → backend. Same origin means no CORS,
+   one TLS certificate, and it works the same on the internet or an intranet hostname.
+4. **PostgreSQL**: managed service or a container with a persistent volume and backups.
+5. **Secrets** are injected as environment variables by the host or container platform, never baked into images.
+
+Planned artefacts: `backend/Dockerfile`, `frontend/Dockerfile` (multi-stage: Node build → Nginx),
+`deploy/nginx.conf`, `docker-compose.yml`.
+
+## Key decisions
+
+| # | Decision | Reason |
+|---|---|---|
+| D1 | Monorepo with `frontend/` and `backend/` side by side | One place for code, docs and session records; each half can still be deployed independently |
+| D2 | All API routes under `/api` | Clean reverse-proxy routing; SPA and API can share a domain |
+| D3 | Vite dev proxy instead of hard-coded `http://localhost:8000` in the frontend | Same relative URLs in dev and prod; no CORS needed locally |
+| D4 | Tailwind v4 via `@tailwindcss/vite` | Officially supported setup for current Tailwind with Vite; no PostCSS/config files to keep in sync |
+| D5 | pydantic-settings for config; `.env.example` committed, `.env` ignored | 12-factor config; secrets never in code or Git |
+| D6 | Backend app factory (`create_app`) | Easy testing and per-environment configuration |
+| D7 | SQLAlchemy 2 + psycopg 3 for PostgreSQL | Mature, well-documented, type-friendly; Alembic for migrations |
+| D8 | Backend venv in `backend/.venv`, commands call `.venv\Scripts\python` directly | Works on Windows without changing PowerShell execution policy |
