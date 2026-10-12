@@ -21,8 +21,6 @@
                         │  SQLAlchemy (psycopg 3)
                         ▼
                    PostgreSQL
-                        (later: external LLM API for the chatbot,
-                         called only from the backend)
 ```
 
 ## Components
@@ -31,6 +29,23 @@
 - **React 19 + TypeScript**, bundled by **Vite 8**.
 - **Tailwind CSS v4** through the official `@tailwindcss/vite` plugin. With v4 there's no
   `tailwind.config.js` or PostCSS config; `src/index.css` contains `@import 'tailwindcss';`.
+- **React Router 8** (data router, `createBrowserRouter`). The route table is in `src/router.tsx`. Every page
+  renders inside `AppLayout` (skip link, sticky navbar, footer). Pages are lazy-loaded (`src/pages/lazyPages.ts`),
+  so each page is its own small JS chunk, with a `Suspense` loading state. A route `errorElement` shows a
+  recoverable error page inside the layout, and `path: '*'` shows the not-found page.
+- **Structure:** `pages/` holds one component per route. `components/layout/` has the navbar, footer, logo and API status.
+  `components/ui/` has the design-system primitives (Button/ButtonLink, Container, PageHeader, Chip, Icon,
+  EmptyState/ErrorState/PageLoader/PreviewNotice). `components/` also has shared widgets (IngredientInput,
+  ServingControl, NutritionPanel, SVG illustrations). `lib/` holds non-UI logic (API client, recipe-search URL
+  encoding, nutrient metadata, week dates, class-name helpers).
+- **Design system:** colour and font tokens are defined once with Tailwind v4 `@theme` in `src/index.css`
+  (cream / herb green / paprika / saffron / warm "ink" neutrals; Fraunces display + Plus Jakarta Sans body,
+  loaded from Google Fonts with system-font fallbacks). Shared class strings for buttons, cards and inputs
+  are in `src/lib/styles.ts`.
+- **State in the URL:** the recipe search (ingredients, cuisine, diets, max time) is encoded in query
+  parameters, so searches are linkable and survive reloads and the back button.
+- **No fake data:** features that depend on later phases show a labelled `PreviewNotice`, `EmptyState` or "—"
+  values instead of invented recipes or nutrition numbers.
 - `src/lib/api.ts` is the single place that knows the API base URL. It reads `VITE_API_BASE_URL`
   (empty = same origin). All feature code should call the API through this module.
 - Builds to static files in `frontend/dist/`, which any static web server can host.
@@ -65,7 +80,6 @@
 | `APP_NAME`, `ENVIRONMENT`, `DEBUG` | backend | Basic app metadata/behaviour |
 | `CORS_ORIGINS` | backend | Comma-separated browser origins allowed to call the API |
 | `DATABASE_URL` | backend | PostgreSQL connection string (secret) |
-| `AI_API_KEY` (future) | backend | LLM provider key (secret, backend only) |
 | `VITE_API_BASE_URL` | frontend (build time) | API origin if not same-origin |
 | `VITE_DEV_PROXY_TARGET` | frontend (dev only) | Where the dev server proxies `/api` |
 
@@ -97,3 +111,9 @@ Planned artefacts: `backend/Dockerfile`, `frontend/Dockerfile` (multi-stage: Nod
 | D6 | Backend app factory (`create_app`) | Easy testing and per-environment configuration |
 | D7 | SQLAlchemy 2 + psycopg 3 for PostgreSQL | Mature, well-documented, type-friendly; Alembic for migrations |
 | D8 | Backend venv in `backend/.venv`, commands call `.venv\Scripts\python` directly | Works on Windows without changing PowerShell execution policy |
+| D9 | React Router 8 data router; the only new frontend dependency in Phase 1 | Standard routing for React; error elements, scroll restoration, URL search params. Requires Node 22.22+ |
+| D10 | Hand-written SVG icons and illustrations instead of icon libraries or stock photos | No extra dependencies, no licensing or hot-linking risk, works offline and on an intranet |
+| D11 | Recipe search state lives in the URL query string | Shareable/bookmarkable searches; Home can hand off ingredients with a plain link; back button works |
+| D12 | Placeholder content is always labelled (`PreviewNotice`, "Layout example", "—") | Never present invented recipes or nutrition values as real |
+| D13 | No chatbot code or placeholder in this repo | A shared chatbot is developed separately for three projects and integrated later |
+| D14 | Desktop nav from 1024 px (`lg`); menu button below | At 768 px the five links didn't fit on one line (found in testing) |

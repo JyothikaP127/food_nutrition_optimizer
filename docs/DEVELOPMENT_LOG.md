@@ -76,3 +76,86 @@ Each session's full Claude Code transcript is archived in `sessions/YYYY-MM-DD/`
 
 ### Next
 - Set Git `user.name`, make the first commit, then start Phase 1 (layout and navigation).
+
+---
+
+## Session 3: 2026-10-13: Phase 1, frontend layout, navigation and pages
+
+**Goal:** Build the website's layout, navigation and page structures with a polished food/nutrition look.
+No chatbot, authentication, recipe matching, nutrition calculations, persistence or external APIs.
+
+### Done
+- **Routing:** React Router 8.4 (the only new dependency). `createBrowserRouter` in `src/router.tsx`.
+  Pages are lazy-loaded (`src/pages/lazyPages.ts`) with a Suspense loader. A route `errorElement` shows a
+  recoverable error page, and `*` shows the not-found page. Note: in v8, `RouterProvider` is imported from `react-router/dom`.
+- **Design system:** Tailwind v4 `@theme` tokens in `src/index.css` (cream, herb, paprika, saffron, ink;
+  Fraunces + Plus Jakarta Sans with system fallbacks). Shared class helpers in `src/lib/styles.ts`.
+  UI kit in `src/components/ui/`. Hand-drawn SVG icon set and food illustrations (no stock photos, no icon library).
+- **Layout:** skip link, sticky navbar (full nav from 1024 px; menu button below, closes on Escape and on
+  navigation, `aria-expanded`), footer with nav links, live API status (loading / online / offline + Retry)
+  and a "not medical advice" note. The old `App.tsx` landing page was removed; its health check moved into the footer.
+- **Pages:**
+  - Home (`/`): hero with ingredient chip input, quick-add suggestions and a "Discover recipes" button that
+    opens Find Recipes with the ingredients in the URL; steps, feature, healthy-eating and nutrition sections.
+  - Find Recipes (`/recipes`): ingredient input, filters for cuisine, diet and max prep time (collapsible on
+    mobile), search stored in query params, empty state with an example search, a labelled "Recipe matching
+    isn't connected yet" notice, a layout-example card showing **You have** vs **Missing** chips, and a legend.
+  - Recipe Details (`/recipes/:recipeId`): only `/recipes/example` renders, as a labelled layout with image
+    placeholder, facts, an ingredients list with a working servings stepper (1–12), instructions and a nutrition
+    panel showing "—". Any other id shows "Recipe not found".
+  - Nutrition Explorer (`/nutrition`): breakdown panel ("—" values) with a working serving-size selector,
+    empty energy-split chart, nutrient explanations and a serving-size explainer.
+  - Meal Planner (`/meal-planner`): week navigation, 7 days × breakfast/lunch/dinner/snacks, add/edit/remove
+    entries, today highlighted, planned-meal counter and "Clear week". **In memory only**, with a notice saying so.
+  - Favorites (`/favorites`): empty state with links to Find Recipes and Meal Planner.
+- **Docs:** README (status, Node 22.22+ requirement, frontend layout, page URLs to verify), PROJECT_PLAN
+  (Phase 1 done, tooling moved to Phase 1b, chatbot boundary, Phase 7 = integrate the shared chatbot),
+  ARCHITECTURE (frontend structure, decisions D9–D14). Removed the `AI_API_KEY` placeholder from `backend/.env.example`.
+
+### Verification
+- `npm run lint`: no warnings. (It initially flagged fast-refresh exports in `router.tsx`, set-state-in-effect in
+  `ApiStatus` and `new Date()` during render in `Footer`; all three were fixed, not suppressed.)
+- `npm run build`: passed; main bundle 331 kB (105 kB gzip) plus a 1–9 kB chunk per page.
+- `pytest`: 3 passed (backend unchanged apart from `.env.example`).
+- Browser checks on the dev server (Chrome, scripted DOM interaction):
+  - Home → Find Recipes hand-off, including a half-typed ingredient; normalisation (`"  Red  Onion "` → `red onion`)
+    and de-duplication; filters → URL; back button restores the previous search; empty state → example search
+  - Servings stepper clamps at 1 and 12; unknown recipe id shows "not found"; serving-size label updates
+  - Meal planner add/save/edit/Escape/clear and week navigation; Favorites links; 404 page; deep-link reload
+  - API status online, and offline + Retry with the backend stopped
+  - Layout at 390 px and 768 px in an iframe: no horizontal overflow on any page
+- **Found and fixed during testing:** at 768 px the desktop nav wrapped "Find Recipes" onto two lines, so the
+  nav breakpoint moved from `md` to `lg`. The tomato illustration looked like a face, so it was redrawn.
+- Not done: full visual screenshot review. The Chrome window was hidden, so screenshots timed out after the
+  first one. Please click through the pages yourself (see README "Verify it works").
+
+### Notes / known limitations
+- Meal plans reset when you leave the page (by design until persistence exists).
+- Fonts load from Google Fonts. On a network without internet access, the site falls back to system fonts.
+- No frontend unit tests yet (planned for Phase 1b).
+
+### Next
+- Phase 1b (Vitest + React Testing Library, Ruff, optional CI), or go straight to Phase 2 (PostgreSQL schema,
+  migrations, seed recipes), which recipe search depends on. Install PostgreSQL before Phase 2.
+
+---
+
+## Session 4: 2026-10-13: Phase 1 verification and commit
+
+**Goal:** Verify the Phase 1 changes and commit them. No new features.
+
+### Checks (all passed)
+- Reviewed `git status` and the diff: 41 paths (Phase 1 source, docs, `package.json`/lock with the single new
+  dependency `react-router`, removal of `src/App.tsx` and of the `AI_API_KEY` placeholder).
+- Nothing forbidden staged: no `.env` files (only `.env.example`), `.venv`, `node_modules`, `dist`, caches or logs.
+  The secret scan matched only the documented placeholder `change-me` in `backend/.env.example`.
+  (The first scan pattern used `\s` inside a bracket expression, which grep treats literally, so it silently
+  matched nothing. The corrected `[:space:]` pattern found the expected placeholder.)
+- `npm run lint`: clean. `npm run build`: passed. `npm ls`: dependencies consistent. `pytest`: 3 passed.
+- Git author resolves to the user's Windows account name (`user.name` isn't set in `.gitconfig`).
+
+### Result
+- Committed as **"Phase 1: frontend layout, navigation and pages"** on `main` (not pushed).
+
+### Next
+- Phase 2 (database), or Phase 1b (tests/tooling) first. PostgreSQL still needs to be installed before Phase 2.

@@ -1,1 +1,82 @@
 @import 'tailwindcss';
+
+/*
+ * Food Intelligence design tokens.
+ * Warm "kitchen" palette: cream backgrounds, herb greens for primary actions,
+ * paprika for highlights and saffron for accents. Text uses warm "ink" neutrals.
+ * Text/background pairings used in the UI meet WCAG AA contrast.
+ */
+@theme {
+  --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Fraunces', ui-serif, Georgia, Cambria, 'Times New Roman', serif;
+
+  --color-cream-50: #fffdf8;
+  --color-cream-100: #fbf6ec;
+  --color-cream-200: #f4ead6;
+  --color-cream-300: #e9d9b9;
+
+  --color-ink-100: #efe9e0;
+  --color-ink-200: #e2dacf;
+  --color-ink-300: #c4bbb0;
+  --color-ink-400: #9a9084;
+  --color-ink-500: #70675c;
+  --color-ink-600: #5c544a;
+  --color-ink-700: #463f37;
+  --color-ink-800: #2e2924;
+  --color-ink-900: #1f1b17;
+
+  --color-herb-50: #f1f7f1;
+  --color-herb-100: #ddeedd;
+  --color-herb-200: #bcdcbf;
+  --color-herb-300: #8fc297;
+  --color-herb-400: #5fa36d;
+  --color-herb-500: #3f8752;
+  --color-herb-600: #2f6e41;
+  --color-herb-700: #265937;
+  --color-herb-800: #1f482e;
+  --color-herb-900: #183824;
+
+  --color-paprika-50: #fff4ed;
+  --color-paprika-100: #ffe4d3;
+  --color-paprika-200: #fdc6a5;
+  --color-paprika-300: #f9a070;
+  --color-paprika-400: #f37a43;
+  --color-paprika-500: #e85d24;
+  --color-paprika-600: #c94a17;
+  --color-paprika-700: #a43a14;
+  --color-paprika-800: #832f15;
+
+  --color-saffron-50: #fffaeb;
+  --color-saffron-100: #fef0c7;
+  --color-saffron-200: #fde18a;
+  --color-saffron-300: #fbcd4d;
+  --color-saffron-400: #f5b524;
+  --color-saffron-500: #df970f;
+  --color-saffron-600: #b8740a;
+  --color-saffron-800: #7a4c0c;
+}
+
+@layer base {
+  body {
+    @apply bg-cream-50 font-sans text-ink-800 antialiased;
+  }
+
+  /* One consistent, high-contrast keyboard focus style across the app. */
+  :focus-visible {
+    outline: 3px solid var(--color-paprika-500);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    @apply bg-saffron-200 text-ink-900;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

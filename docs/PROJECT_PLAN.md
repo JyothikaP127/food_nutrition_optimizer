@@ -3,8 +3,12 @@
 ## Vision
 
 A web application where users enter the ingredients they have, find suitable recipes, understand
-their nutrition, save favourites, plan meals and ask an AI assistant food-related questions. It must
-be **deployable to production** and reachable over the internet or an intranet, not only on localhost.
+their nutrition, save favourites and plan meals. It must be **deployable to production** and reachable
+over the internet or an intranet, not only on localhost.
+
+**Chatbot boundary:** a food-assistant chatbot will be developed **separately**, as one common, reusable
+component for the student's three projects, and integrated later (Phase 7). Until then, no chatbot code,
+UI or placeholder belongs in this repository.
 
 ## Working method
 
@@ -37,11 +41,20 @@ Status: ✅ done · 🔄 in progress · ⏳ not started
 - `.gitignore`, `.env.example`, Git repository, README, docs
 - Transcript → HTML converter script
 
-### Phase 1: Developer tooling and app shell ⏳
-- Frontend routing (React Router) and layout: header, navigation, pages for Search / Favourites / Meal plans / Assistant (placeholders)
-- Frontend tests (Vitest + React Testing Library)
+### Phase 1: Frontend layout, navigation and page structure ✅
+- Client-side routing with React Router 8: Home, Find Recipes, Recipe Details (`/recipes/:id`), Nutrition
+  Explorer, Meal Planner, Favorites, not-found page and a route error page; pages are code-split
+- Design system: Tailwind v4 theme tokens (palette + fonts), Button/ButtonLink, Container, PageHeader, Chip,
+  Icon set, Empty/Error/Loading/Preview states, hand-made SVG food illustrations
+- Responsive navbar (menu button below 1024 px, Escape and route change close it), skip link, footer with live API status
+- Working UI without backend features: ingredient chip input, recipe search + filters stored in the URL,
+  servings stepper, serving-size selector, in-memory weekly meal planner
+- No invented data: recipe/nutrition areas show labelled layout examples, "—" values or empty states
+
+### Phase 1b: Testing and tooling ⏳
+- Frontend tests (Vitest + React Testing Library) for IngredientInput, recipe-search URL helpers, the meal planner
 - Backend linting/formatting (Ruff) and type checking
-- Optional: GitHub repository + CI workflow running tests and build on each push
+- Optional: GitHub repository + CI workflow running tests, lint and build on each push
 
 ### Phase 2: Database ⏳
 - Install PostgreSQL locally (or run it in Docker)
@@ -69,10 +82,10 @@ Status: ✅ done · 🔄 in progress · ⏳ not started
 - Weekly meal planner (assign recipes to days/meals) with daily nutrition totals
 - Optional: shopping list generated from a meal plan
 
-### Phase 7: AI food assistant ⏳
-- Backend chat endpoint calling an LLM provider (API key from environment only, never in the frontend)
-- Grounding in the app's recipe/nutrition data where possible; safety disclaimer for health/allergy advice
-- Rate limiting and cost controls; frontend chat UI
+### Phase 7: Shared chatbot integration ⏳
+- The chatbot is built **outside this project** as a common, reusable component for three projects
+- This phase only integrates it: embed its UI and connect it to this app's recipe/nutrition data as agreed
+- Any provider keys stay on a backend, from environment variables only, never in the frontend
 
 ### Phase 8: Production deployment ⏳
 - Dockerfiles for backend and frontend (Nginx serving `dist/` + proxying `/api`)

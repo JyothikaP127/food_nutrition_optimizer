@@ -6,10 +6,13 @@ A full-stack web application to help people cook with what they already have. Wh
 - see nutrition information (calories, protein, etc.)
 - save favourite recipes
 - create meal plans
-- ask food-related questions to an AI chatbot
 
-> **Current status: Phase 0, project foundation.** The frontend and backend run and talk to each
-> other through a health-check endpoint. No product features have been built yet. See
+A food-assistant chatbot will be developed separately as a shared component for several projects and
+integrated later. It is intentionally **not** part of this codebase yet.
+
+> **Current status: Phase 1, frontend layout and navigation, done.** All pages, routing and the
+> design system are in place. Recipe matching, nutrition data, accounts and saving are not
+> connected yet; those pages show clearly labelled previews or empty states. See
 > [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md) for the roadmap and
 > [`docs/DEVELOPMENT_LOG.md`](docs/DEVELOPMENT_LOG.md) for progress.
 
@@ -17,7 +20,7 @@ A full-stack web application to help people cook with what they already have. Wh
 
 | Layer     | Technology                                                       |
 |-----------|------------------------------------------------------------------|
-| Frontend  | React 19, TypeScript, Vite 8, Tailwind CSS 4 (`@tailwindcss/vite`) |
+| Frontend  | React 19, TypeScript, Vite 8, Tailwind CSS 4 (`@tailwindcss/vite`), React Router 8 |
 | Backend   | Python 3.11, FastAPI, Uvicorn, Pydantic Settings                 |
 | Database  | PostgreSQL (SQLAlchemy 2 + psycopg 3), connected from Phase 2    |
 | Testing   | pytest + FastAPI TestClient / httpx2 (backend)                   |
@@ -36,8 +39,12 @@ A full-stack web application to help people cook with what they already have. Wh
 │   ├── requirements-dev.txt  + test dependencies
 │   └── .env.example      Template for backend/.env
 ├── frontend/             React + Vite + TypeScript + Tailwind
-│   ├── src/App.tsx       Landing page showing backend status
-│   ├── src/lib/api.ts    API client (base URL configurable)
+│   ├── src/main.tsx      Entry point (mounts the router)
+│   ├── src/router.tsx    Route table (pages are code-split)
+│   ├── src/pages/        One component per page
+│   ├── src/components/   Layout (navbar, footer), UI kit, shared widgets
+│   ├── src/lib/          API client, search/URL helpers, style helpers
+│   ├── src/index.css     Tailwind import + design tokens (colours, fonts)
 │   ├── vite.config.ts    Tailwind plugin + /api dev proxy
 │   └── .env.example      Template for frontend/.env.local
 ├── docs/                 Project plan, architecture, development log
@@ -48,7 +55,7 @@ A full-stack web application to help people cook with what they already have. Wh
 
 ## Prerequisites
 
-- **Node.js** 20.19+ or 22.12+ (developed with Node 24) and npm
+- **Node.js** 22.22+ (required by React Router 8; developed with Node 24) and npm
 - **Python** 3.11+
 - **Git**
 - **PostgreSQL** 15+ (not needed yet; required from Phase 2)
@@ -103,9 +110,20 @@ npm run dev
 1. Open http://localhost:8000/api/health. You should see
    `{"status":"ok","service":"Food Intelligence API","version":"0.1.0","environment":"development"}`.
 2. Open http://localhost:8000/api/docs to see the interactive API documentation (Swagger UI).
-3. Open http://localhost:5173. The **Backend status** card should show a green dot and
-   "Connected to Food Intelligence API". If you stop the backend and reload, it shows a red
-   error instead, which proves the page really calls the API.
+3. Open http://localhost:5173. The footer's **Status** column should say "All services online".
+   If you stop the backend and reload, it shows "Service unavailable" with a Retry button, which
+   proves the page really calls the API.
+4. Click through the pages in the navigation bar:
+
+   | URL | Page |
+   |---|---|
+   | `/` | Home: ingredient search, features, healthy eating, nutrition |
+   | `/recipes` | Find Recipes: ingredient chips, filters, results layout |
+   | `/recipes/example` | Recipe Details: labelled layout example (servings control works) |
+   | `/nutrition` | Nutrition Explorer: breakdown layout, serving sizes |
+   | `/meal-planner` | Meal Planner: weekly planner (in memory only) |
+   | `/favorites` | Favorites: empty state |
+   | any other path, e.g. `/xyz` | Not-found page |
 
 ## Tests and builds
 
