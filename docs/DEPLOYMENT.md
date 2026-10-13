@@ -36,18 +36,23 @@ file, so built assets are served directly.
 Production is filled **only** by migrations plus the checksum-verified USDA import (docs/DATA_SOURCES.md, "How
 production is populated"). Never restore a local dump there: local databases contain `pending_review` recipes.
 
-## 2. Create the Neon project (owner)
+## 2. The Neon project (created in C7, 2026-10-14)
 
-1. Create a new Neon project, e.g. `food-intelligence-prod`, with the region **AWS Asia Pacific (Singapore)**
-   to sit next to the Render region. Local development and the tests use PostgreSQL 18; choose 18 if Neon offers
-   it, otherwise the newest version available, and run the migrations in step 4 against it before deploying.
-2. Create the database `food_intelligence` and a role for the app. Use a password with letters and digits only,
-   or percent-encode special characters.
-3. From the Neon console, copy the two connection strings and change the scheme to `postgresql+psycopg://`. Keep
-   `?sslmode=require` (or use `verify-full`):
-   - **pooled** (host contains `-pooler`) → becomes `DATABASE_URL` for the running app
-   - **direct** (host without `-pooler`) → used only for migrations and the USDA import, as `MIGRATION_DATABASE_URL`
-4. Keep both strings in a password manager. **Never** put them in a file in this repository, in chat or in an issue.
+- **Project:** `food-intelligence` (id `sparkling-wind-68191442`), free plan, **AWS Asia Pacific 1 (Singapore)**, next
+  to the Render region.
+- **Branch and database:** branch `production`, PostgreSQL **18** (same major version as local development),
+  database **`food_intelligence`**.
+- **Services:** object storage, functions, AI gateway and Neon Auth are all off. The app has its own accounts and
+  shares nothing with third parties.
+- **Separate from everything else:** this project is separate from the account's other Neon project, which
+  belongs to a different app and is not used.
+- **Connection strings (Neon console → Connect, database `food_intelligence`):** there are two, both containing the
+  password. Copy them yourself; they go **only** into the provisioning prompt (step 4) and Render's `DATABASE_URL`
+  (step 5), never into a file, chat or issue.
+  - **pooled** (host contains `-pooler`) → Render's `DATABASE_URL`
+  - **direct** (host without `-pooler`) → the provisioning command in step 4
+
+  The app accepts the `postgresql://…?sslmode=require` form Neon shows and switches to its psycopg driver itself.
 
 ## 3. Environment variables
 
@@ -77,26 +82,42 @@ production is populated"). Never restore a local dump there: local databases con
 - `TEST_DATABASE_URL` is set
 - unapproved recipe sources are enabled
 
-## 4. Apply migrations before the backend's first deploy (owner)
+## 4. Provision the database before the backend's first deploy (owner, ~5 minutes)
 
-Render runs a pre-deploy command for **paid** web services only. The Blueprint uses the **free** plan, so you run
-migrations yourself from your PC, against the *direct* Neon connection, before deploying. In PowerShell (the
-variable lives only in this window and is gone when you close it):
+Render runs a pre-deploy command for **paid** web services only. The Blueprint uses the **free** plan, so you
+provision the database from your PC with one guarded command:
 
 ```powershell
 cd backend
-$env:MIGRATION_DATABASE_URL = Read-Host "Neon direct URL (postgresql+psycopg://...?sslmode=require)"
-.\.venv\Scripts\python -m alembic upgrade head        # schema, uses MIGRATION_DATABASE_URL
-.\.venv\Scripts\python -m app.importers.fdc           # USDA data (checksum-verified), approved source
-.\.venv\Scripts\python -m app.importers.ingredients   # ingredient catalogue (verified mappings only are used)
-Remove-Item Env:MIGRATION_DATABASE_URL
+.\.venv\Scripts\python -m app.provision
 ```
+
+What happens:
+1. **Prompt:** it asks for the Neon **direct** connection string with hidden input and never prints it.
+2. **Safety checks:** it refuses unless the host is a Neon direct endpoint (not `-pooler`), the database is
+   `food_intelligence`, the URL requires TLS, the live connection is encrypted, and the database is empty or at a
+   known revision of this project.
+3. **Plan:** it shows the migration plan (`0001 -> 0002 -> 0003 -> 0004` on an empty database) and waits for you to
+   type `PROVISION`.
+4. **Work:** it applies the migrations, imports the checksum-verified USDA data and loads the ingredient catalogue
+   (all additive/upserts; nothing is dropped or reset).
+5. **Report:** it prints the revision, row counts and the golden-record check (all 12 must match). It imports **no
+   recipes**.
+
+Re-running it is safe. Optional, only if you accept CC BY-SA 4.0 for the reviewed Wikibooks recipes
+(docs/SOURCE_REVIEW.md):
+
+```powershell
+.\.venv\Scripts\python -m app.provision wikibooks
+```
+
+This imports the 25 reviewed recipes (pending), shows the licence obligations, and publishes them **only** after
+you type `I ACCEPT CC BY-SA 4.0` and your name, which is recorded as the verified permission review.
 
 Notes:
 - **Don't run the Mendeley importer.** It refuses non-local hosts anyway.
-- **Recipes (Wikibooks or others) only after their permission review is `verified`** (docs/SOURCE_REVIEW.md):
-  run `python -m app.importers.wikibooks import --allow-remote`, then `python -m app.sources publish` and
-  `approve-recipes` in the same shell. Without these steps the public site shows no recipes, by design.
+- **Recipes only after their permission review is `verified`** (docs/SOURCE_REVIEW.md). For Wikibooks use
+  `python -m app.provision wikibooks` (above). Without it the public site shows no recipes, by design.
 - **Local `.env` stays safe:** its `ENVIRONMENT=development` and `DATABASE_URL` are untouched. The importers and
   Alembic prefer `MIGRATION_DATABASE_URL` when it is set.
 - **Readiness blocks un-migrated deploys:** the health check `/api/health/ready` answers 200 only when the
@@ -108,8 +129,11 @@ Notes:
 
 ## 5. Create the services from the Blueprint (owner)
 
-1. Render Dashboard → **New → Blueprint** → choose this repository, branch `main`.
-2. Render reads `render.yaml` and asks for `DATABASE_URL` (the only `sync: false` value). Paste the **pooled** string.
+1. Render Dashboard → **New → Blueprint** → connect GitHub if asked, and choose `JyothikaP127/food_nutrition_optimizer`,
+   branch `main`. Blueprint name: e.g. `food-intelligence`.
+2. Render reads `render.yaml` and lists two services: `food-intelligence-api` (Python, free) and
+   `food-intelligence` (static). It asks for `DATABASE_URL`, the only `sync: false` value: paste the Neon
+   **pooled** string. Then apply.
 3. Check both assigned URLs (names are global, so Render may add a suffix):
    - if the backend isn't `https://food-intelligence-api.onrender.com`, edit the `/api/*` rewrite destination;
    - if the frontend isn't `https://food-intelligence.onrender.com`, edit `CSRF_TRUSTED_ORIGINS`.

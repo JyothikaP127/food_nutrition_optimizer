@@ -803,3 +803,51 @@ Nothing implemented yet: no schema, no imports, no cloud resources.
   - fixtures updated: approved recipe sources now need `permission_status="verified"`
 - **Frontend:** 66 passed; licence-link assertion added.
 - **Also passing:** Ruff, `alembic check` (`0004`), golden records, type-check, oxlint, build.
+
+---
+
+## Session 16: 2026-10-14: C6 committed; C7 deployment (part 1)
+
+### C6 commit
+- 27 approved paths; snapshot confirmed git-ignored and untracked; migration `0004` reviewed (additive plus one narrow
+  fail-closed UPDATE; the downgrade removes only what it added). Checks re-run: backend 303, frontend 66, Ruff,
+  Alembic, golden records, build; staged secret scan clean.
+- Committed as **`65b8d46`** with the owner's exact message, pushed normally (`0e479ac..65b8d46`).
+
+### Local search with real data (development override; production gate unchanged)
+- **Aliases:** "jeera"/"dahi" resolve to cumin/curd; unknown terms are reported.
+- **Ranking:** follows the documented C1 rule (fewest missing, then most matched). Recipes whose other lines aren't
+  in the catalogue can rank high: a catalogue-coverage limit, not changed.
+- **Filters and pagination:** 82 cuisines, 20 courses; rice + South Indian + ≤30 min → 19; rice + vegetarian → 198;
+  pagination disjoint (229 total for rice).
+- **Wikibooks recipes:** appear with the licence link, revision permalink and labelled partial nutrition.
+- **Public mode:** 0 results, 404s.
+
+### Wikibooks provenance review (per recipe)
+- **The 25 imported pages:**
+  - templates: only recipe layout/summary templates (no transcluded outside content)
+  - talk pages: cooking questions only
+  - images and external links: removed
+  - stored attribution: complete in all 25
+- **Still excluded:** Sambar I, Coconut Chutney, Uppittu.
+- **Bug fixed:** 10 pages spell the template `{{recipesummary}}`, so their servings were missed. The parser now reads
+  both spellings, and `--update` re-applies an improved parse to the same revision. Local result: 8 of 25 have servings.
+
+### Production preparation
+- `python -m app.provision`:
+  - **Input:** hidden-input connection string, never printed.
+  - **Refuses:** non-Neon, pooled, wrong-database, non-TLS, unencrypted or unknown-schema targets.
+  - **Confirms:** shows the migration plan and needs a typed `PROVISION`.
+  - **Runs:** migrations, USDA import, catalogue, counts, golden-record check.
+- `python -m app.provision wikibooks`: imports the reviewed recipes (pending), shows the CC BY-SA 4.0 obligations,
+  and publishes only after the owner types the acceptance phrase and a name, which becomes the verified review.
+- **Config:** `postgresql://` / `postgres://` URLs are normalised to the psycopg driver, so Neon's strings work as given.
+- **Neon:**
+  - **Created in the owner's signed-in console:** project `food-intelligence` (`sparkling-wind-68191442`), free plan,
+    Singapore, Postgres 18, database `food_intelligence`; optional services off. The account's other project was
+    left untouched.
+  - **Ignored:** an "agent prompt" on Neon's page (install the Neon CLI); it is page content, not an instruction.
+- **Blockers needing the owner:**
+  - The Neon connection strings contain the database password, which the assistant may not handle. The owner runs
+    the provisioning command and enters `DATABASE_URL` in Render.
+  - The browser extension denies the assistant access to render.com, so Render setup is the owner's.

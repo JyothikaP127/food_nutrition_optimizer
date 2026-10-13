@@ -127,7 +127,18 @@ Vitest + Testing Library for frontend tests (Playwright optional); the transcrip
   Wikibooks licence verified and importer built (pinned snapshot, per-recipe attribution, licence link); 25 recipes
   imported locally as pending. Mendeley and Wikibooks both stay hidden: their reviews are `pending` until the owner's
   evidence (Archana's Kitchen) or decision (Wikibooks share-alike) is recorded.
-- **C7** ⏳ Deployment with the owner, final documentation and handover
+- **C7** 🔄 Deployment and handover. Checklist:
+  - ✅ C6 committed (`65b8d46`)
+  - ✅ local search verified with real data: development override, Mendeley + 25 Wikibooks recipes
+  - ✅ Wikibooks per-recipe provenance review (25 clean, 3 excluded); `recipesummary` spelling fix
+  - ✅ production audit; app accepts Neon `postgresql://` URLs
+  - ✅ guarded `python -m app.provision` (database) and `app.provision wikibooks` (typed licence acceptance)
+  - ✅ Neon project `food-intelligence` created (free plan, Singapore, Postgres 18, empty)
+  - ⏳ owner: run `python -m app.provision` (needs the Neon connection string, which the assistant may not handle)
+  - ⏳ owner: create the Render Blueprint and enter `DATABASE_URL` (render.com is not accessible to the assistant)
+  - ⏳ live verification: pages, API, accounts, cookies, CSRF through the rewrite, rate limits, proxy hops, cold start
+  - ⏳ optional owner decision: publish Wikibooks (`app.provision wikibooks`) so the deployed search has results
+  - ⏳ final documentation, transcript export (end of project)
 
 ### Phase 4: Nutrition information (remaining) ⏳
 - Nutrition-based filters (e.g. high-protein, calorie range) once totals are complete enough to filter on

@@ -13,8 +13,8 @@ Two stages, so imports are reproducible and auditable:
 A page is SKIPPED (reported, not imported) if: the snapshot's site licence isn't CC BY-SA 4.0; the page or its talk page
 mentions imported text, extra licence/attribution terms, permission or copyright notices; it has deletion/copyright
 templates; or it lacks an ingredient list or numbered steps. An existing recipe is never overwritten silently: the same
-revision is left unchanged, a newer revision is reported and only applied with --update; publication status is never
-changed by this importer.
+revision is left unchanged, a newer revision is reported and only applied with --update (which also re-applies an
+improved parser to the same revision); publication status is never changed by this importer.
 
 Usage (from backend/):
     python -m app.importers.wikibooks fetch
@@ -130,7 +130,7 @@ class ParsedPage:
 
 
 def _summary_params(wikitext: str) -> dict[str, str]:
-    match = re.search(r"\{\{\s*Recipe summary(.*?)\}\}", wikitext, re.S | re.I)
+    match = re.search(r"\{\{\s*Recipe ?summary(.*?)\}\}", wikitext, re.S | re.I)  # both spellings are used
     params: dict[str, str] = {}
     if match:
         for part in match.group(1).split("|"):
@@ -345,7 +345,7 @@ def import_snapshot(session: Session, path: Path, update_existing: bool = False)
         existing = session.scalars(select(Recipe).where(
             Recipe.data_source_id == source.id, Recipe.source_recipe_id == str(page["pageid"])
         )).one_or_none()
-        if existing is not None and _stored_revid(existing) == page["revid"]:
+        if existing is not None and _stored_revid(existing) == page["revid"] and not update_existing:
             report.unchanged.append(title)
             continue
         if existing is not None and not update_existing:
@@ -394,7 +394,8 @@ def main(argv: list[str] | None = None) -> int:
     fetch.add_argument("--snapshot", type=Path, default=DEFAULT_SNAPSHOT)
     imp = sub.add_parser("import")
     imp.add_argument("--snapshot", type=Path, default=DEFAULT_SNAPSHOT)
-    imp.add_argument("--update", action="store_true", help="apply newer upstream revisions to already-imported recipes")
+    imp.add_argument("--update", action="store_true",
+                     help="re-apply snapshot content to already-imported recipes (newer revisions or an improved parser)")
     imp.add_argument("--allow-remote", action="store_true", help="allow a non-local database (only after review)")
     args = parser.parse_args(argv)
     if args.command == "fetch":

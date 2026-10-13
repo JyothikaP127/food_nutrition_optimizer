@@ -180,3 +180,13 @@ def test_a_snapshot_under_another_licence_is_refused(db_session: Session, tmp_pa
     with pytest.raises(WikibooksError, match="site licence"):
         import_snapshot(db_session, write_snapshot(tmp_path, [page(31)], rights_url="https://example.org/other-licence"))
     assert db_session.scalars(select(DataSource).where(DataSource.code == SOURCE_CODE)).one_or_none() is None
+
+
+def test_both_recipe_summary_spellings_are_read() -> None:
+    assert parse_page("Cookbook:X", GOOD.replace("{{Recipe summary", "{{recipesummary")).servings == 4
+
+
+def test_update_reapplies_the_same_revision(db_session: Session, tmp_path: Path) -> None:
+    path = write_snapshot(tmp_path, [page(41)])
+    import_snapshot(db_session, path)
+    assert import_snapshot(db_session, path, update_existing=True).updated == ["Cookbook:Fixture Rice"]

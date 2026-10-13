@@ -22,6 +22,13 @@ def main() -> int:
     if not url:
         print("Set DATABASE_URL first.", file=sys.stderr)
         return 2
+    mismatches = check(url)
+    print("All golden records match the local USDA import." if not mismatches else f"{mismatches} mismatch(es).")
+    return 0 if not mismatches else 1
+
+
+def check(url: str) -> int:
+    """Compare the transcribed golden records with the database at `url`; prints one line per food; returns mismatches."""
     engine = create_db_engine(url)
     mismatches = 0
     try:
@@ -51,8 +58,7 @@ def main() -> int:
                 print(f"{'OK  ' if ok else 'DIFF'} {fid} {description}")
     finally:
         engine.dispose()
-    print("All golden records match the local USDA import." if not mismatches else f"{mismatches} mismatch(es).")
-    return 0 if not mismatches else 1
+    return mismatches
 
 
 if __name__ == "__main__":

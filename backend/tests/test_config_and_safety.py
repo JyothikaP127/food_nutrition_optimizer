@@ -142,7 +142,8 @@ def test_valid_production_configuration_loads() -> None:
         ({"database_url": NEON_POOLED.replace("?sslmode=require", "")}, "DATABASE_URL must use TLS"),
         ({"database_url": NEON_POOLED.replace("sslmode=require", "sslmode=prefer")}, "DATABASE_URL must use TLS"),
         ({"database_url": NEON_POOLED.replace("sslmode=require", "sslmode=disable")}, "DATABASE_URL must use TLS"),
-        ({"database_url": NEON_POOLED.replace("postgresql+psycopg", "postgresql")}, "must start with postgresql+psycopg://"),
+        # (a plain postgresql:// URL is accepted and normalised to the psycopg driver; other drivers are refused)
+        ({"database_url": NEON_POOLED.replace("postgresql+psycopg", "mysql+pymysql")}, "must start with postgresql+psycopg://"),
         ({"migration_database_url": NEON_DIRECT.replace("?sslmode=require", "")}, "MIGRATION_DATABASE_URL must use TLS"),
         ({"debug": True}, "DEBUG must be false"),
         ({"cors_origins": "*"}, "CORS_ORIGINS may only list https://"),

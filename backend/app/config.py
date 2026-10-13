@@ -109,6 +109,16 @@ class Settings(BaseSettings):
     # staple lines are calculated exactly like any other line.
     pantry_staples: Annotated[list[str], NoDecode] = ["water", "salt"]
 
+    @field_validator("database_url", "migration_database_url", mode="before")
+    @classmethod
+    def use_psycopg_driver(cls, value: object) -> object:
+        """Neon and most hosts hand out postgresql:// (or postgres://) URLs; the app uses the psycopg 3 driver."""
+        if isinstance(value, str):
+            for prefix in ("postgresql://", "postgres://"):
+                if value.startswith(prefix):
+                    return "postgresql+psycopg://" + value[len(prefix):]
+        return value
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def split_origins(cls, value: object) -> object:
