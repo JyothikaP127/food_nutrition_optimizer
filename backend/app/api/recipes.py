@@ -121,7 +121,7 @@ def recipe_detail(slug: str, session: SessionDep, settings: SettingsDep) -> Reci
         instructions=[s.text for s in r.instructions],
         source=RecipeSource(
             name=r.data_source.name, url=r.source_url, attribution=r.attribution_text or r.data_source.attribution_text,
-            license=r.data_source.license_name,
+            license=r.data_source.license_name, license_url=r.data_source.license_url,
         ),
     )
 

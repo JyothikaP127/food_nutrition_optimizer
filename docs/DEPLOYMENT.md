@@ -94,6 +94,9 @@ Remove-Item Env:MIGRATION_DATABASE_URL
 
 Notes:
 - **Don't run the Mendeley importer.** It refuses non-local hosts anyway.
+- **Recipes (Wikibooks or others) only after their permission review is `verified`** (docs/SOURCE_REVIEW.md):
+  run `python -m app.importers.wikibooks import --allow-remote`, then `python -m app.sources publish` and
+  `approve-recipes` in the same shell. Without these steps the public site shows no recipes, by design.
 - **Local `.env` stays safe:** its `ENVIRONMENT=development` and `DATABASE_URL` are untouched. The importers and
   Alembic prefer `MIGRATION_DATABASE_URL` when it is set.
 - **Readiness blocks un-migrated deploys:** the health check `/api/health/ready` answers 200 only when the
@@ -119,7 +122,7 @@ Notes:
 
 1. Deploy `food-intelligence-api`.
 2. `https://<backend>.onrender.com/api/health` → `{"status":"ok", "environment":"production", …}`
-3. `https://<backend>.onrender.com/api/health/ready` → 200 with `"database":"ok"` and `"schema_revision":"0003"`.
+3. `https://<backend>.onrender.com/api/health/ready` → 200 with `"database":"ok"` and `"schema_revision":"0004"`.
    A 503 says which part failed (`not_configured`, `unavailable`, `not_migrated`, `outdated`) without any details.
 4. `/api/docs` and `/api/openapi.json` → 404 (API docs are local-only).
 5. The logs show one JSON object per line and no URLs, passwords, IP addresses or query strings.

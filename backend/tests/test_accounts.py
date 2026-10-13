@@ -40,7 +40,7 @@ def fresh_email_limiter(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def recipes(db_session: Session) -> dict[str, Recipe]:
     approved = DataSource(code="fx_ok", name="Fixture approved", kind="recipes", license_name="fixture",
-                          attribution_text="fixture", publication_status="approved")
+                          attribution_text="fixture", publication_status="approved", permission_status="verified")
     pending = DataSource(code="fx_pending", name="Fixture pending", kind="recipes", license_name="fixture",
                          attribution_text="fixture", publication_status="pending_review")
     made = {

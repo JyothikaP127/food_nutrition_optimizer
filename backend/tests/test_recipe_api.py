@@ -32,7 +32,8 @@ CATALOG = (
 
 def _source(session: Session, code: str, status: str) -> DataSource:
     s = DataSource(code=code, name=f"Fixture source {code}", kind="recipes", license_name="fixture licence",
-                   attribution_text=f"Fixture attribution {code}", publication_status=status)
+                   attribution_text=f"Fixture attribution {code}", publication_status=status,
+                   permission_status="verified" if status == "approved" else "unreviewed")
     session.add(s)
     session.flush()
     return s

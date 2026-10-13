@@ -220,7 +220,7 @@ export type RecipeDetail = {
     ingredient: string | null
   }[]
   instructions: string[]
-  source: { name: string; url: string | null; attribution: string; license: string }
+  source: { name: string; url: string | null; attribution: string; license: string; license_url: string | null }
 }
 
 export type RecipeNutrition = {

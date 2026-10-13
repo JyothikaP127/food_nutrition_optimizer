@@ -10,12 +10,18 @@ Last verified: **2026-10-13**.
 
 | `publication_status` | Meaning | Shown on the public site? |
 |---|---|---|
-| `approved` | Rights verified for public redistribution | Yes, if the recipe itself is also `approved` |
+| `approved` | Rights verified for public redistribution | Yes, if the recipe itself is also `approved` **and** the source's permission review is `verified` |
 | `pending_review` | Rights not yet verified | **No.** Visible locally only with `ALLOW_UNAPPROVED_RECIPE_SOURCES=true` |
 | `excluded` | Must not be shown | Never |
 
-`app/recipes/visibility.py` implements this. `ALLOW_UNAPPROVED_RECIPE_SOURCES=true` is rejected when
-`ENVIRONMENT=production`. Importers never overwrite a status that was changed by hand.
+Since C6, recipe sources also carry a recorded **permission review** (`permission_status`: unreviewed / pending /
+verified / rejected, with an append-only `source_permission_review` history). A recipe source can't be `approved`
+unless its permission is `verified`, and a non-verified review unpublishes it. The workflow, review fields and the
+open questions are in [SOURCE_REVIEW.md](SOURCE_REVIEW.md).
+
+`app/recipes/visibility.py` implements this. `ALLOW_UNAPPROVED_RECIPE_SOURCES=true` is rejected outside development
+and test, and always on Render; even then, a source whose permission was `rejected` stays hidden. Importers never
+change a publication or permission status.
 
 ---
 
@@ -144,7 +150,9 @@ in Latin script). **65 have a verified FDC mapping; 17 are deliberately unresolv
 The production database (the dedicated Neon project, not created yet) is built **only** by:
 1. `alembic upgrade head` (schema), and
 2. the USDA importer with its **pinned, verified checksums** (approved, public-domain data), plus
-3. later, importers for recipe sources whose rights are `approved`.
+3. recipe importers for sources whose permission review is `verified` (`python -m app.sources`), followed by the
+   explicit `publish` and `approve-recipes` steps. The Wikibooks importer refuses a non-local database without
+   `--allow-remote`; use that only after the review.
 
 It must **never** be filled by restoring a dump or copy of a local database. A local database may contain
 `pending_review` recipes, such as the Mendeley evaluation import. Even though they're hidden, copying them to
@@ -181,8 +189,14 @@ that is resolved.
 and photos) are protected under the applicable law. This needs advice from your professor or institution; it isn't
 assumed either way.
 
-**Options:**
-1. **Ask Archana's Kitchen for written permission** (best path to public use). Keep the reply as evidence and record it in `rights_notes`.
+**Status (C6, 2026-10-14):** the owner reports having received approval from Archana's Kitchen. The evidence has
+not been provided or reviewed yet, so the permission review is recorded as **`pending`** (basis "written permission",
+scope unknown) and the data stays `pending_review` and hidden everywhere. The questions the evidence must answer are
+listed in [SOURCE_REVIEW.md](SOURCE_REVIEW.md#open-questions-that-need-the-archanas-kitchen-evidence).
+
+**Options (before C6):**
+1. **Ask Archana's Kitchen for written permission** (best path to public use). Keep the reply private and record only
+   a reference to it in a permission review (`python -m app.sources review`).
 2. Use it **only for local evaluation and coursework demos** (current setup), keeping the deployed site free of it.
 3. Get institutional or legal advice on using only factual fields (titles, ingredient lists, times), with our own instructions.
 4. Use other openly licensed sources (e.g. Wikibooks, below) for the public site.
@@ -229,15 +243,46 @@ unmatched (no `ingredient_id`) until a mapping is verified.
 
 ---
 
-## 3. Wikibooks Cookbook: fallback, not imported
+## 3. Wikibooks Cookbook: imported locally as `pending_review` (C6); permission review `pending`
 
-- **Licence (verified):** text is dual-licensed **CC BY-SA 4.0** and GFDL. Reusers must give a link to the page, a
-  stable copy, **a list of all authors** (the page history), a licence notice, **indicate modifications**, and
-  license their modifications or additions under CC BY-SA 4.0 or later (share-alike).
-- **Coverage:** the "Cuisine of India" index links ~150 recipes, including South Indian ones. Format is wiki text,
-  with quality and structure varying by page.
-- **Implications:** each recipe would store its page URL and revision id (`source_recipe_id`), a link to its history
-  as `attribution_text`, the licence, and a note when we changed it. Our edited recipe text would also be CC BY-SA.
+### Licence (checked 2026-10-14)
+- **What the sources say:** Wikibooks' copyright page and the Wikimedia Terms of Use (§7, in effect since 7 June
+  2023) say text is licensed under **CC BY-SA 4.0**, most of it also under the GFDL; reusers may follow either. The
+  Wikibooks API's `rightsinfo` returns "Creative Commons Attribution-Share Alike 4.0".
+- **Reuse obligations:**
+  - **Credit**, by one of: a hyperlink or URL to the page, a hyperlink to a stable online copy, or a list of all authors
+  - **A licence notice** with each copy
+  - **Indicated changes**
+  - **Share-alike:** modified text under CC BY-SA 4.0 or later
+- **Not uniform across pages:**
+  - Text imported from elsewhere may carry **additional attribution requirements**, noted on the page or its talk
+    page, and GFDL-only text can't be imported.
+  - **Media** (images) have their own licences, per file.
+- **So the licence is checked per page:** the importer skips any page whose wikitext or talk page shows imported
+  text, permission or copyright notices, or deletion/copyright templates, and it never imports media.
+
+### Import (`python -m app.importers.wikibooks fetch` then `import`)
+- **Manifest:** `app/importers/wikibooks_manifest.py` (version `indian-v1`) lists 28 curated pages from
+  `Category:Indian recipes` (152 pages), mostly South Indian and everyday dishes.
+- **Snapshot:** `fetch` pins each page's current revision and writes a snapshot to `backend/data/raw/wikibooks/`
+  (git-ignored) with the site licence, page id, revision id and timestamp, wikitext and talk page.
+- **Import:** `import` reads only the snapshot, refuses one whose site licence isn't CC BY-SA 4.0, and stores
+  recipes as `pending_review`.
+- **Per-recipe provenance:**
+  - `source_recipe_id` is the page id; `source_url` is the revision permalink (`...&oldid=`).
+  - `attribution_text` holds the title, revision date, permalink, page-history link (authors), licence name and
+    link, and a note of the changes made.
+  - Each import is a `data_source_release` with the snapshot's SHA-256.
+- **Safe re-runs:** re-running changes nothing; a newer revision is reported and only applied with `--update`;
+  publication and permission statuses are never changed.
+- **Local result (2026-10-14):**
+  - **Imported:** 25 recipes; 129 of their ingredient lines linked to the catalogue.
+  - **Skipped for manual licence review (3):**
+    - *Sambar I*: its talk page says the text was copied from another page.
+    - *Coconut Chutney (South Indian)* and *Uppittu*: their talk pages record text moved from Wikipedia.
+  - **Re-run:** 0 changes.
+- **Visibility:** the source's permission review is `pending` until the owner accepts the share-alike obligations
+  ([SOURCE_REVIEW.md](SOURCE_REVIEW.md)), so nothing is public.
 
 ## 4. Recipes written by the user: optional
 Supported as a separate source (e.g. `code = 'user_authored'`, `approved`), but not required.
@@ -249,7 +294,7 @@ Supported as a separate source (e.g. `code = 'user_authored'`, `approved`), but 
 | **IndicRecipeNutri** (Poshaka Research Lab; GitHub + Zenodo) | Data **CC BY-NC-SA 4.0**; code MIT | 219,386 recipes aggregated from 378 sites. **Recipe prose (instructions, headnotes, raw ingredient strings) is deliberately excluded as copyrightable**; only normalised factual fields are released, with per-recipe source attribution and URLs | **Best candidate.** Conditions: non-commercial use, share-alike for derived data, attribution. No cooking steps, so pages would show ingredients and nutrition and link to the original recipe for the method. Needs a check of its fields (quantities, servings, cuisine) before adoption. |
 | **INDoRI** (arXiv 2309.10403; Figshare) | CC BY 4.0 (per search listing) | 5,187 recipes "drawn from seven distinct online platforms"; collection method and permissions not stated in the abstract | Same provenance concern as Mendeley until the full paper and terms are checked. |
 | Kaggle "7000+ International Cuisine", "Indian Food and Its Recipes Dataset (With Images)" | Labelled CC0 | Provenance not verifiable from the pages; likely scraped | Not usable without provenance evidence. |
-| **Wikibooks Cookbook** | CC BY-SA 4.0 (verified) | ~150 Indian recipes, community-written | Legally clean but small; share-alike applies to edited text. |
+| **Wikibooks Cookbook** | CC BY-SA 4.0 (verified) | ~150 Indian recipes, community-written | Legally clean but small; share-alike applies to edited text. **C6: 25 imported locally, pending review.** |
 | RecipeDB / CulinaryDB (IIIT-Delhi) | Not found | Research databases | Licence unknown; ask the authors before any use. |
 
 **Recommendation:**

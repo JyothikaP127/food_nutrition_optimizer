@@ -33,6 +33,7 @@ describe('Recipe Details', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Fixture recipe a' })).toBeInTheDocument()
     expect(screen.getByText('Fixture attribution')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'View the original recipe' })).toHaveAttribute('href', 'https://example.org/fixture')
+    expect(screen.getByRole('link', { name: 'Fixture licence' })).toHaveAttribute('href', 'https://example.org/licence')  // licence notice
     expect(screen.getByText('not matched')).toBeInTheDocument()  // the unrecognised ingredient line is flagged
   })
 

@@ -111,6 +111,16 @@ cd ..
    .\.venv\Scripts\python -m app.evaluation                  # read-only coverage report (see docs/NUTRITION_METHOD.md)
    cd ..
    ```
+   Optional: Wikibooks Cookbook recipes (CC BY-SA 4.0; also stored as `pending_review`), and the permission tool:
+   ```powershell
+   cd backend
+   .\.venv\Scripts\python -m app.importers.wikibooks fetch    # pins page revisions into data\raw\wikibooks (network)
+   .\.venv\Scripts\python -m app.importers.wikibooks import   # local database only (unless --allow-remote)
+   .\.venv\Scripts\python -m app.sources show                 # permission and publication status of every source
+   cd ..
+   ```
+   No recipe is public until its source's permission review is verified and it is published: see
+   `docs/SOURCE_REVIEW.md`.
    To browse these recipes locally, set `ALLOW_UNAPPROVED_RECIPE_SOURCES=true` in `backend\.env` (development only;
    the app refuses to start with it in staging/production) and restart the backend. Never deploy with it.
 
@@ -170,7 +180,7 @@ npm run dev
 1. Open http://localhost:8000/api/health. You should see
    `{"status":"ok","service":"Food Intelligence API","version":"0.1.0","environment":"development"}`.
 2. Open http://localhost:8000/api/health/ready. With the database migrated you should see
-   `{"status":"ready","database":"ok","schema_revision":"0003","expected_revision":"0003"}` (HTTP 200).
+   `{"status":"ready","database":"ok","schema_revision":"0004","expected_revision":"0004"}` (HTTP 200).
    If the database is unreachable, unconfigured or not migrated, it returns HTTP 503 with the reason.
 3. Open http://localhost:8000/api/docs to see the interactive API documentation (Swagger UI).
 4. Open http://localhost:5173. The footer's **Status** column should say "All services online".

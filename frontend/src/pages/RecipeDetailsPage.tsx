@@ -145,7 +145,16 @@ function RecipeView({ recipe }: { recipe: RecipeDetail }) {
         <aside className="mt-8 rounded-2xl bg-cream-100 p-5 text-sm text-ink-700">
           <p className="font-semibold text-ink-900">Source</p>
           <p className="mt-1">{recipe.source.attribution}</p>
-          <p className="mt-1 text-ink-500">Licence: {recipe.source.license}</p>
+          <p className="mt-1 text-ink-500">
+            Licence:{' '}
+            {recipe.source.license_url ? (
+              <a href={recipe.source.license_url} target="_blank" rel="noopener noreferrer license" className="underline">
+                {recipe.source.license}
+              </a>
+            ) : (
+              recipe.source.license
+            )}
+          </p>
           {recipe.source.url && (
             <a href={recipe.source.url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block font-semibold text-herb-700 underline">
               View the original recipe

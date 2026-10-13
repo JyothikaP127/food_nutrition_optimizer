@@ -42,7 +42,7 @@ def fixture_spec(path: Path) -> DatasetSpec:
 
 def make_source(session: Session, code: str, status: str = "approved") -> DataSource:
     source = DataSource(code=code, name=code, kind="recipes", license_name="test", attribution_text="test fixture",
-                        publication_status=status)
+                        publication_status=status, permission_status="verified" if status == "approved" else "unreviewed")
     session.add(source)
     session.flush()
     return source

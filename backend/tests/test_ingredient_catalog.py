@@ -139,7 +139,8 @@ def test_alias_can_move_between_entries_and_stale_links_are_refreshed(db_session
 
     _import_fixture(db_session, tmp_path)
     load_catalog(db_session, (CatalogEntry("hot powder", ("mild powder",), FdcRef(SR, "900001", "FIXTURE food with energy 1008"), "x"),))
-    source = DataSource(code="fx", name="fx", kind="recipes", license_name="fx", attribution_text="fx", publication_status="approved")
+    source = DataSource(code="fx", name="fx", kind="recipes", license_name="fx", attribution_text="fx", publication_status="approved",
+                        permission_status="verified")
     recipe = Recipe(data_source=source, source_recipe_id="1", slug="fx-1", title="fx", publication_status="approved")
     recipe.ingredients.append(RecipeIngredient(position=1, original_text="1 tsp Mild powder", ingredient_text="Mild powder",
                                                parse_status="parsed"))

@@ -122,7 +122,11 @@ Vitest + Testing Library for frontend tests (Playwright optional); the transcrip
   check, generic errors, rate limits, account deletion), migration `0003` (additive), persistent favorites and meal
   plans with ownership and visibility checks, sign-in/register/account pages, favorites and planner on the API.
   Verified in a browser end to end (local). Not deployed.
-- **C6** ⏳ Recipe sources: document the Archana's Kitchen permission and review publication status; Wikibooks importer
+- **C6** ✅ (awaiting review): source permission reviews (migration `0004`, append-only review records, CHECK
+  constraint, visibility requires a verified permission), `python -m app.sources` (review/publish/approve/unpublish);
+  Wikibooks licence verified and importer built (pinned snapshot, per-recipe attribution, licence link); 25 recipes
+  imported locally as pending. Mendeley and Wikibooks both stay hidden: their reviews are `pending` until the owner's
+  evidence (Archana's Kitchen) or decision (Wikibooks share-alike) is recorded.
 - **C7** ⏳ Deployment with the owner, final documentation and handover
 
 ### Phase 4: Nutrition information (remaining) ⏳

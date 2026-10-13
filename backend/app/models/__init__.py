@@ -5,7 +5,7 @@ from app.models.base import Base
 from app.models.ingredients import Ingredient, IngredientAlias, IngredientFoodMapping
 from app.models.nutrition import Food, FoodNutrient, FoodPortion, Nutrient, Unit
 from app.models.recipes import Course, Cuisine, DietTag, Recipe, RecipeDietTag, RecipeIngredient, RecipeInstruction
-from app.models.sources import DataSource, DataSourceRelease
+from app.models.sources import DataSource, DataSourceRelease, SourcePermissionReview
 
 __all__ = [
     "Base",
@@ -27,6 +27,7 @@ __all__ = [
     "RecipeDietTag",
     "RecipeIngredient",
     "RecipeInstruction",
+    "SourcePermissionReview",
     "Unit",
     "UserAccount",
     "UserSession",

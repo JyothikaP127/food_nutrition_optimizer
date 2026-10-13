@@ -55,7 +55,7 @@ export function recipeDetail(slug: string, overrides: Partial<RecipeDetail> = {}
       { position: 2, text: '2 Mystery leaves', quantity: 2, quantity_max: null, unit: null, name: 'Mystery leaves', preparation: null, optional: false, ingredient: null },
     ],
     instructions: ['Fixture step one.', 'Fixture step two.'],
-    source: { name: 'Fixture source', url: 'https://example.org/fixture', attribution: 'Fixture attribution', license: 'Fixture licence' },
+    source: { name: 'Fixture source', url: 'https://example.org/fixture', attribution: 'Fixture attribution', license: 'Fixture licence', license_url: 'https://example.org/licence' },
     ...overrides,
   }
 }

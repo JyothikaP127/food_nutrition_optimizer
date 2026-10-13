@@ -117,7 +117,7 @@ def golden(db_session: Session, tmp_path) -> dict[str, Recipe]:  # type: ignore[
     import_dataset(db_session, DatasetSpec("sr_legacy", SR, "sr_legacy_food", "golden", "golden.zip", sha256_of(path)), path)
     load_catalog(db_session, TEST_CATALOG)
     source = DataSource(code="golden_fixture", name="Golden fixture", kind="recipes", license_name="fixture",
-                        attribution_text="fixture", publication_status="approved")
+                        attribution_text="fixture", publication_status="approved", permission_status="verified")
     db_session.add(source)
     units = units_by_code(db_session)
     recipes = {}

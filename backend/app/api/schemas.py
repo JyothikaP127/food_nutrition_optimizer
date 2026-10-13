@@ -66,6 +66,7 @@ class RecipeSource(BaseModel):
     url: str | None
     attribution: str
     license: str
+    license_url: str | None = None
 
 
 class RecipeDetail(BaseModel):

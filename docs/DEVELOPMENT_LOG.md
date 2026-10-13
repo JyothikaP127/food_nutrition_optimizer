@@ -740,3 +740,66 @@ Nothing implemented yet: no schema, no imports, no cloud resources.
 - Backend 258 passed; Ruff clean; Alembic `0003 (head)`, no drift; golden records match.
 - Frontend 66 passed; type-check, oxlint and build clean.
 - Default settings: public search 0 results, Mendeley detail and nutrition 404.
+
+---
+
+## Session 15: 2026-10-14: C5 committed; checkpoint C6 (recipe-source permissions and Wikibooks)
+
+### C5 commit
+- 46 approved paths. Re-checked before committing: backend 258, frontend 66, Ruff, Alembic, build, golden records;
+  staged secret scan clean.
+- Migration `0003` re-reviewed: its upgrade only creates tables and indexes.
+- Committed as **`0e479ac`** with the owner's exact message (no trailer), pushed normally (`243c214..0e479ac`).
+  The commit holds exactly the 46 files.
+
+### Permission workflow (migration `0004`)
+- **Schema:**
+  - `data_source.permission_status` (unreviewed / pending / verified / rejected, default unreviewed)
+  - append-only `source_permission_review`: decision, basis, licence, evidence **reference** (≤500 chars), scope,
+    attribution requirements, restrictions, reviewer, date; a verified review must be complete
+  - CHECK: a recipe source can't be `approved` without a verified permission
+- **Fail-closed data step:** approved-but-unverified recipe sources are set to `pending_review` (none existed). Nutrition
+  sources are unaffected.
+- **Applied locally after confirming the target** (local `food_intelligence`, development): `0003 → 0004`. Every table
+  kept the same row counts; `alembic check` reports no drift.
+- **Visibility:** recipe approved **and** source approved **and** permission verified. The local evaluation override
+  never shows a `rejected` source. This applies to search, detail, nutrition, favorites and meal plans.
+- **`python -m app.sources`:**
+  - `show`, `review`, `publish`, `approve-recipes`, `unpublish`; dry run unless `--yes`
+  - `publish` and `approve-recipes` are refused unless the permission is verified with attribution requirements
+  - any non-verified review unpublishes the source
+- **Recorded locally as `pending`:**
+  - **Mendeley:** basis "written permission" as reported by the owner, evidence not yet provided, scope unknown.
+  - **Wikibooks:** licence verified; owner decision on share-alike pending.
+  - Real-data check: publish refused (exit 4), public search 0, Mendeley and Wikibooks detail/nutrition 404.
+
+### Wikibooks
+- **Licence checked** on Wikibooks:Copyrights, the Wikimedia Terms of Use §7 and the API `rightsinfo`: text is CC BY-SA
+  4.0, mostly also GFDL. Imported text can carry extra attribution requirements, and media have separate licences.
+- **Importer** (`app/importers/wikibooks.py`, manifest `indian-v1`, 28 curated pages):
+  - **Fetch:** pinned snapshot (git-ignored), batched into 2 API calls with `Retry-After` handling. The first
+    one-request-per-page attempt hit HTTP 429.
+  - **Import:** offline from the snapshot.
+  - **Provenance:** per-recipe attribution (revision permalink, history link, licence and link, changes note);
+    snapshot SHA-256 as the release.
+  - **Safe re-runs:** idempotent, no silent overwrite (`--update` needed), statuses never changed, non-local database
+    refused without `--allow-remote`.
+- **The provenance screen was improved during the work:**
+  - The first keyword set missed two talk pages recording text **moved from Wikipedia** (Coconut Chutney, Uppittu).
+    Wikipedia/transwiki/history markers were added.
+  - "moved from" matched inside "removed from" (Aloo Gobi); word boundaries fixed it.
+  - Final: 25 importable; 3 skipped for manual review (Sambar I, Coconut Chutney, Uppittu).
+- **Local import:** 25 recipes, `pending_review`, 129 lines linked. Re-run: 0 changes.
+- **API and frontend:** the recipe source now includes `license_url`, shown as a link next to the licence name
+  (CC BY-SA licence notice).
+
+### Tests
+- **Backend: 303** passed (was 258):
+  - `test_sources.py` (26): review rules, append-only history, fail-closed unpublishing, a 7-state visibility matrix
+    across search/detail/nutrition, the override vs rejected, favorites/plans losing access when permission is
+    withdrawn, attribution and licence link, and migration `0004` fail-closed + round trip
+  - `test_wikibooks.py` (19): parsing, provenance flags, pending-only import, attribution, idempotency, the update
+    path preserving review decisions, skipped/malformed/duplicate pages, refused licence
+  - fixtures updated: approved recipe sources now need `permission_status="verified"`
+- **Frontend:** 66 passed; licence-link assertion added.
+- **Also passing:** Ruff, `alembic check` (`0004`), golden records, type-check, oxlint, build.

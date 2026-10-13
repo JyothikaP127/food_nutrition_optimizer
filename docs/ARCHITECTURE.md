@@ -83,7 +83,7 @@
     different from the other two. Each test run migrates its own temporary schema and drops only that schema.
 - **Local roles:** `backend/scripts/setup_local_db.sql` creates a non-superuser `food_intelligence_app` that owns
   `food_intelligence` and `food_intelligence_test`. The app never needs superuser rights.
-- **Schema (21 tables since C5; 17 before)**, see `docs/DATA_SOURCES.md` for data provenance:
+- **Schema (22 tables since C6; 21 in C5, 17 before)**, see `docs/DATA_SOURCES.md` for data provenance:
 
 ```
 data_source ──< data_source_release (version, file, size, sha256)
@@ -112,6 +112,14 @@ data_source ──< data_source_release (version, file, size, sha256)
   - publication status is limited to approved / pending_review / excluded
 - **Traceability for nutrition (Phase 4):** recipe_ingredient → ingredient → verified ingredient_food_mapping →
   food → food_nutrient → data_source_release. Only `verified` mappings will be used.
+- **Source permissions (C6, migration `0004`):**
+  - **`data_source.permission_status`:** unreviewed / pending / verified / rejected.
+  - **`source_permission_review` (append-only):** decision, basis, licence, evidence *reference*, scope, attribution
+    requirements, restrictions, reviewer and date.
+  - **CHECK:** a recipe source can only be `approved` with a `verified` permission.
+  - **Visibility:** recipe approved **and** source approved **and** permission verified.
+  - **Tools:** reviews are made with `python -m app.sources`; recipes are imported by the Mendeley (local only) and
+    Wikibooks importers, always as `pending_review`. See docs/SOURCE_REVIEW.md.
 - **Accounts (C5, migration `0003`, additive):**
 
 ```
@@ -330,3 +338,7 @@ The error names the setting and never its value. API docs (`/api/docs`) exist on
 | D38 | (C5) Registration always answers 202 and never signs in | Doesn't reveal whether an email is registered; the user signs in next |
 | D39 | (C5) Recipes referenced by public slug, visibility re-checked on every read and write | Unpublished (e.g. Mendeley) recipes can't be saved, planned or revealed through favorites or plans |
 | D40 | (C5) Meal plan = entries per (user, date, slot) rather than a separate plan table | Matches the weekly planner UI; any date range is a "plan"; simpler ownership checks |
+| D41 | (C6) Public visibility also requires a recorded, verified permission review; enforced in the query AND by a CHECK constraint | Publication can't happen by accident (importer, manual SQL slip) and every approval is traceable |
+| D42 | (C6) Reviews are append-only and store only an evidence *reference* | Auditable history; private correspondence never enters Git, the database, logs or the frontend |
+| D43 | (C6) Wikibooks import in two stages: pinned snapshot (network) → import (offline) | Reproducible imports tied to exact revisions; attribution can always link the revision used |
+| D44 | (C6) Pages with imported text or licence notices are skipped rather than auto-attributed | The extra attribution they need can't be determined reliably by a program |
