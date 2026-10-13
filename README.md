@@ -118,13 +118,17 @@ cd ..
 |---|---|---|
 | `food_intelligence` (local) | the app, migrations, importers | `DATABASE_URL` (+ optional `MIGRATION_DATABASE_URL`) |
 | `food_intelligence_test` (local) | pytest only | `TEST_DATABASE_URL` |
-| Neon project `food-intelligence` (later) | production | Render env vars: pooled `DATABASE_URL`, direct `MIGRATION_DATABASE_URL` |
+| Neon project (owner creates it; see `docs/DEPLOYMENT.md`) | production | Render: pooled `DATABASE_URL` (secret); direct `MIGRATION_DATABASE_URL` only in your own shell for migrations |
 
 Configuration notes: `ENVIRONMENT` defaults to **production** when unset, so keep `ENVIRONMENT=development` in your local
 `backend\.env`. `PANTRY_STAPLES` (default `water,salt`) lists ingredients that recipe search never counts as missing.
 
 Production is populated only by `alembic upgrade head` and the checksum-verified USDA importer. **Never** restore
 a local database dump there: local databases may contain unapproved recipe data (see `docs/DATA_SOURCES.md`).
+
+**Deployment** (Render + Neon) is prepared but not done: `render.yaml` and the step-by-step guide in
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). In staging/production the backend refuses to start with unsafe settings
+(no TLS database URL, `DEBUG`, wildcard/http CORS, test database configured, unapproved sources enabled).
 
 > If you'd rather "activate" the venv (`.\.venv\Scripts\Activate.ps1`) and PowerShell blocks
 > scripts, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once. The commands in this
@@ -186,6 +190,7 @@ npm run dev
 # Backend tests. Database tests run only if TEST_DATABASE_URL is set; otherwise they are skipped.
 cd backend
 .\.venv\Scripts\python -m pytest -v
+.\.venv\Scripts\python -m ruff check .     # lint (config: backend/ruff.toml)
 .\.venv\Scripts\python -m alembic check      # models and migrations in sync
 .\.venv\Scripts\python -m tests.verify_golden_records   # golden-test USDA records match the local import (read-only)
 cd ..

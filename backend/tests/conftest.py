@@ -7,17 +7,23 @@ Each test session creates its own schema (test_run_<random>) inside the test dat
 with Alembic, and drops only that schema afterwards. Each test runs in a transaction that is rolled back.
 """
 
+import os
 import uuid
 from collections.abc import Iterator
 
 import pytest
-from alembic import command
 from alembic.config import Config
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
-from app.config import BACKEND_DIR
+from alembic import command
+
+# The shared app (app.main.app) serves every API test from one client address, so its rate limits are off for the
+# test session; tests/test_security.py builds its own apps with limits on. Set before app.main is imported.
+os.environ.setdefault("RATE_LIMIT_ENABLED", "false")
+
+from app.config import BACKEND_DIR  # noqa: E402
 from tests.db_safety import UnsafeTestDatabaseError, validate_test_database_url
 
 

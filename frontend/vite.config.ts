@@ -28,6 +28,9 @@ export default defineConfig(({ mode }) => {
       include: ['src/**/*.test.{ts,tsx}'],
       css: false,
       restoreMocks: true,
+      // jsdom page tests take 1-4 s each on a busy machine; Vitest's 5 s default made them time out intermittently.
+      // This only bounds how long a stuck test may take to fail; the assertions are unchanged.
+      testTimeout: 20_000,
     },
   }
 })

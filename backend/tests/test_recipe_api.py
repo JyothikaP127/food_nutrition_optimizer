@@ -84,7 +84,7 @@ def world(db_session: Session, tmp_path) -> dict[str, Recipe]:  # type: ignore[n
 @pytest.fixture
 def client(db_session: Session) -> Iterator[TestClient]:
     app.dependency_overrides[get_session] = lambda: db_session
-    app.dependency_overrides[get_settings] = lambda: Settings(_env_file=None)  # type: ignore[call-arg]
+    app.dependency_overrides[get_settings] = lambda: Settings(_env_file=None, environment="test")  # type: ignore[call-arg]
     yield TestClient(app)
     app.dependency_overrides.clear()
 
@@ -249,6 +249,7 @@ def test_more_matched_ingredients_rank_above_fewer_when_nothing_is_missing(clien
 
 def _use_settings(db_session: Session, **kwargs: object) -> TestClient:
     app.dependency_overrides[get_session] = lambda: db_session
+    kwargs.setdefault("environment", "test")
     app.dependency_overrides[get_settings] = lambda: Settings(_env_file=None, **kwargs)  # type: ignore[call-arg]
     return TestClient(app)
 

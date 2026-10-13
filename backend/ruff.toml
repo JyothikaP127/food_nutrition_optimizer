@@ -1,0 +1,23 @@
+# Ruff: backend lint (C4). Run from backend/:  python -m ruff check .
+# Lint only; `ruff format` is deliberately not used, to avoid repository-wide reformatting.
+target-version = "py311"
+line-length = 140
+extend-exclude = [".venv", "data"]
+
+[lint]
+# Pyflakes, pycodestyle errors/warnings, bugbear, import order, pyupgrade.
+select = ["E", "F", "W", "B", "I", "UP"]
+
+[lint.flake8-bugbear]
+# FastAPI's dependency-injection idiom: Depends()/Query() in argument defaults is intended.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]
+
+[lint.isort]
+known-first-party = ["app", "tests"]
+split-on-trailing-comma = false  # keep existing compact multi-name imports compact
+
+[lint.per-file-ignores]
+# Applied migrations are historical records: only real errors are checked there, style is left as generated.
+"alembic/versions/*" = ["E501", "I", "UP", "W"]
+# Curated data with long rationale strings (one entry per line on purpose).
+"app/ingredient_catalog.py" = ["E501"]

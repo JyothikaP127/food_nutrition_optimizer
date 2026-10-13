@@ -44,6 +44,7 @@ async function apiGet<T>(path: string, query?: Record<string, QueryValue>, signa
     let message = `The service responded with an error (HTTP ${response.status}).`
     if (response.status === 404) message = 'Not found.'
     else if (response.status === 422) message = 'Some search values are invalid. Please adjust them and try again.'
+    else if (response.status === 429) message = 'Too many requests in a short time. Please wait a moment and try again.'
     else if (response.status >= 500) message = 'The service is temporarily unavailable. Please try again shortly.'
     throw new ApiError(response.status, message)
   }

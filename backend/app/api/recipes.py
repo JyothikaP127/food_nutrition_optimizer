@@ -8,8 +8,16 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.schemas import (
-    FilterOption, IngredientLine, NutrientValue, NutritionLine, RecipeDetail, RecipeFiltersResponse,
-    RecipeNutritionResponse, RecipeSearchResponse, RecipeSource, RecipeSummary,
+    FilterOption,
+    IngredientLine,
+    NutrientValue,
+    NutritionLine,
+    RecipeDetail,
+    RecipeFiltersResponse,
+    RecipeNutritionResponse,
+    RecipeSearchResponse,
+    RecipeSource,
+    RecipeSummary,
 )
 from app.config import Settings, get_settings
 from app.db import get_session
@@ -27,6 +35,9 @@ SettingsDep = Annotated[Settings, Depends(get_settings)]
 MAX_QUERY_INGREDIENTS = 20
 MAX_DIET_FILTERS = 10
 MAX_DIET_LENGTH = 40
+DIET_DESCRIPTION = (
+    f"Diet tag code (repeatable, all must apply; at most {MAX_DIET_FILTERS} values of at most {MAX_DIET_LENGTH} characters)"
+)
 
 
 def _round(value: Decimal | None, places: int = 1) -> float | None:
@@ -47,7 +58,7 @@ def search(
     ingredient: Annotated[list[str], Query(description="Ingredient you have (repeat the parameter)")] = [],  # noqa: B006
     cuisine: Annotated[str | None, Query(max_length=80)] = None,
     course: Annotated[str | None, Query(max_length=80)] = None,
-    diet: Annotated[list[str], Query(description=f"Diet tag code (repeatable, all must apply; at most {MAX_DIET_FILTERS} values of at most {MAX_DIET_LENGTH} characters)")] = [],  # noqa: B006
+    diet: Annotated[list[str], Query(description=DIET_DESCRIPTION)] = [],  # noqa: B006
     max_minutes: Annotated[int | None, Query(ge=1, le=24 * 60)] = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     offset: Annotated[int, Query(ge=0, le=10_000)] = 0,

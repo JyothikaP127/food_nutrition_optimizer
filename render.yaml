@@ -1,0 +1,93 @@
+# Render Blueprint for Food Intelligence. Read docs/DEPLOYMENT.md before using it.
+#
+# - No secrets here. Values marked `sync: false` are entered privately in the Render Dashboard when the Blueprint
+#   is first created (Render prompts for them); they are never stored in Git.
+# - The database is a SEPARATE Neon project (not created by this file). Local and test databases are never used.
+# - The browser only talks to the static site: /api/* is rewritten to the backend, so the API is same-origin
+#   (no CORS needed, cookies stay first-party for accounts in C5).
+# - Field names checked against Render's published schema (https://render.com/schema/render.yaml.json).
+
+services:
+  # --- Backend: FastAPI ------------------------------------------------------------------------------------------
+  - type: web
+    name: food-intelligence-api
+    runtime: python
+    plan: free  # free instances sleep after 15 min idle (about 1 min to wake) and can't run a pre-deploy command
+    region: singapore  # can't be changed later; create the Neon project in AWS Asia Pacific (Singapore) too
+    rootDir: backend  # build/start commands run here; changes outside backend/ don't trigger a backend deploy
+    buildCommand: pip install -r requirements.txt -c constraints.txt
+    # Paid instance types only: run migrations before every deploy (a failure cancels the deploy).
+    # On the free plan, run them yourself before deploying (docs/DEPLOYMENT.md, step 4).
+    # preDeployCommand: python -m alembic upgrade head
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --no-access-log --no-server-header
+    healthCheckPath: /api/health/ready  # 200 only when the database answers AND its schema is at the expected revision
+    autoDeployTrigger: "off"  # deploy deliberately, after migrations (docs/DEPLOYMENT.md)
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL  # SECRET: Neon *pooled* connection string, postgresql+psycopg://...-pooler...?sslmode=require
+        sync: false
+      - key: CORS_ORIGINS  # empty: the frontend reaches the API same-origin through the rewrite below
+        value: ""
+      - key: ALLOW_UNAPPROVED_RECIPE_SOURCES  # must stay false; the app refuses to start otherwise on Render
+        value: "false"
+      - key: TRUSTED_PROXY_HOPS  # Render's proxy appends the client address; confirm after deploy (DEPLOYMENT.md)
+        value: "1"
+      - key: LOG_FORMAT
+        value: json
+      - key: LOG_LEVEL
+        value: INFO
+
+  # --- Frontend: React/Vite static site ---------------------------------------------------------------------------
+  - type: web
+    name: food-intelligence
+    runtime: static
+    # No rootDir: Render's docs disagree on whether staticPublishPath is relative to it, so paths are from the repo root.
+    buildCommand: cd frontend && npm ci && npm run build
+    staticPublishPath: frontend/dist
+    buildFilter:
+      paths:
+        - frontend/**
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_VERSION
+        value: "24.19.0"
+      - key: VITE_API_BASE_URL  # empty = same-origin /api requests (rewritten below)
+        value: ""
+    routes:
+      # Order matters: the API rule must come before the SPA fallback. Render never rewrites a path that exists as a
+      # file, so /assets/* and /favicon.svg are served directly.
+      # REPLACE the host if Render gives the backend a different URL (Dashboard > food-intelligence-api).
+      - type: rewrite
+        source: /api/*
+        destination: https://food-intelligence-api.onrender.com/api/*
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: Permissions-Policy
+        value: "camera=(), microphone=(), geolocation=(), payment=()"
+      - path: /*
+        name: Strict-Transport-Security
+        value: max-age=31536000
+      - path: /assets/*
+        name: Cache-Control
+        value: "public, max-age=31536000, immutable"  # Vite file names contain a content hash
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache  # always revalidate, so a new deploy is picked up

@@ -3,27 +3,37 @@
 import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
-from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import create_engine, func, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from alembic import command
 from app.config import Settings
-from pathlib import Path
-
 from app.importers.fdc import ChecksumMismatchError, DatasetSpec, import_dataset, sha256_of
 from app.models import (
-    Base, DataSource, Food, FoodNutrient, FoodPortion, Ingredient, IngredientFoodMapping, Nutrient, Recipe,
-    RecipeIngredient, RecipeInstruction, Unit,
+    Base,
+    DataSource,
+    Food,
+    FoodNutrient,
+    FoodPortion,
+    Ingredient,
+    IngredientFoodMapping,
+    Nutrient,
+    Recipe,
+    RecipeIngredient,
+    RecipeInstruction,
+    Unit,
 )
 from app.recipes.visibility import visible_recipes
 from app.reference_data import UNITS, seed_reference_data
 from tests.conftest import alembic_config, schema_engine
 from tests.fdc_fixture import DEFAULT_NUTRIENTS, build_fdc_zip
+
 
 def fixture_spec(path: Path) -> DatasetSpec:
     """Spec for a fixture archive, pinned to that archive's own checksum (as real datasets are)."""
@@ -242,6 +252,7 @@ def test_unapproved_recipes_are_hidden_unless_explicitly_allowed(db_session: Ses
     make_recipe(db_session, pending, "d", "excluded")
 
     def visible(**kw: object) -> set[str]:
+        kw.setdefault("environment", "test")
         return {r.source_recipe_id for r in db_session.scalars(visible_recipes(Settings(_env_file=None, **kw)))}  # type: ignore[call-arg]
 
     assert visible() == {"a"}

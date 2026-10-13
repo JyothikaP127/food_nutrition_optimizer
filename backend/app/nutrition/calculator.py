@@ -136,7 +136,8 @@ def food_info(session: Session, food_ids: set[int]) -> dict[int, FoodInfo]:
     )
     for p in portions:
         amount = p.amount
-        label = f"USDA portion: {amount.normalize():f} {p.modifier or p.source_unit_name or ''} = {p.gram_weight.normalize():f} g".replace("  ", " ")
+        measure = p.modifier or p.source_unit_name or ""
+        label = f"USDA portion: {amount.normalize():f} {measure} = {p.gram_weight.normalize():f} g".replace("  ", " ")
         # Portions stored before the importer recognised "tablespoon"/"teaspoon" are matched with the same rule here.
         matched = match_portion_unit(p.source_unit_name, p.modifier) if p.unit_id is None else None
         unit_id = p.unit_id if p.unit_id is not None else (unit_id_by_code.get(matched[0]) if matched else None)

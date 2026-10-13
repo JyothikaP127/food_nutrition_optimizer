@@ -1,0 +1,204 @@
+# Deployment guide: Render + Neon
+
+**Status: prepared, not deployed.** `render.yaml` and this guide were written and checked locally in checkpoint C4.
+Nothing has been created on Render or Neon, and no production migration has been run. The project owner creates the
+cloud resources and enters every secret privately. The application must not be called production-ready until the
+steps below have been carried out and the live checks in step 8 pass.
+
+## 1. What gets deployed
+
+| Piece | Where | Defined in |
+|---|---|---|
+| FastAPI backend (`food-intelligence-api`) | Render Web Service, Python 3.11.9, region Singapore | `render.yaml` |
+| React/Vite frontend (`food-intelligence`) | Render Static Site, Node 24.19.0 | `render.yaml` |
+| PostgreSQL | a **separate Neon project** used only for production | created by hand (step 2) |
+
+**How the browser reaches the API:** the browser only talks to the static site. Its first rewrite rule forwards
+`/api/*` to the backend (Render documents that a rewrite destination may be "a full, publicly accessible URL"). The
+API is therefore same-origin:
+- the CSP can say `connect-src 'self'`
+- CORS isn't needed (`CORS_ORIGINS` is empty)
+- the login cookies planned for C5 stay first-party. Separate `*.onrender.com` subdomains are different *sites*,
+  because `onrender.com` is on the Public Suffix List, so direct cross-site cookies would be third-party and are
+  blocked by many browsers.
+
+The second rule (`/*` → `/index.html`) serves the single-page app. Render never rewrites a path that exists as a
+file, so built assets are served directly.
+
+**Three databases, never mixed:**
+
+| Database | Used by | Where |
+|---|---|---|
+| `food_intelligence` | local development | your PC |
+| `food_intelligence_test` | pytest only | your PC |
+| Neon production database | the deployed app | Neon |
+
+Production is filled **only** by migrations plus the checksum-verified USDA import (docs/DATA_SOURCES.md, "How
+production is populated"). Never restore a local dump there: local databases contain `pending_review` recipes.
+
+## 2. Create the Neon project (owner)
+
+1. Create a new Neon project, e.g. `food-intelligence-prod`, with the region **AWS Asia Pacific (Singapore)**
+   to sit next to the Render region. Local development and the tests use PostgreSQL 18; choose 18 if Neon offers
+   it, otherwise the newest version available, and run the migrations in step 4 against it before deploying.
+2. Create the database `food_intelligence` and a role for the app. Use a password with letters and digits only,
+   or percent-encode special characters.
+3. From the Neon console, copy the two connection strings and change the scheme to `postgresql+psycopg://`. Keep
+   `?sslmode=require` (or use `verify-full`):
+   - **pooled** (host contains `-pooler`) → becomes `DATABASE_URL` for the running app
+   - **direct** (host without `-pooler`) → used only for migrations and the USDA import, as `MIGRATION_DATABASE_URL`
+4. Keep both strings in a password manager. **Never** put them in a file in this repository, in chat or in an issue.
+
+## 3. Environment variables
+
+| Variable | Service | Secret? | Value |
+|---|---|---|---|
+| `DATABASE_URL` | backend | **yes** (`sync: false`, entered in the Dashboard) | Neon *pooled* string, `postgresql+psycopg://…-pooler…?sslmode=require` |
+| `ENVIRONMENT` | backend | no | `production` (also the default when unset) |
+| `CORS_ORIGINS` | backend | no | empty (same-origin). If you ever call the API directly from another origin: its `https://` URL |
+| `ALLOW_UNAPPROVED_RECIPE_SOURCES` | backend | no | `false`. The app refuses to start otherwise on Render |
+| `TRUSTED_PROXY_HOPS` | backend | no | `1`; confirm in step 8 |
+| `LOG_FORMAT` / `LOG_LEVEL` | backend | no | `json` / `INFO` (`DEBUG` is refused) |
+| `RATE_LIMIT_*`, `MAX_REQUEST_BODY_BYTES`, `MAX_URL_LENGTH` | backend | no | defaults (see `backend/.env.example`) |
+| `PYTHON_VERSION` | backend | no | `3.11.9` (the version the project is tested with) |
+| `NODE_VERSION` | frontend | no | `24.19.0` (package.json `engines`: `>=22.22.0 <25`) |
+| `VITE_API_BASE_URL` | frontend | no | empty (same-origin). Values are built into public JavaScript: never put secrets in `VITE_*` |
+| `MIGRATION_DATABASE_URL` | **not on Render** (free plan) | **yes** | Neon *direct* string, set only in your own shell for step 4 |
+| `TEST_DATABASE_URL` | **never deployed** | — | the app refuses to start in production if it is set |
+
+**The backend refuses to start in production** (with a message that names the setting, never its value) if:
+- `DATABASE_URL` is missing or doesn't use TLS (`sslmode` must be `require`, `verify-ca` or `verify-full`)
+- `DEBUG` is true or `LOG_LEVEL` is `DEBUG`
+- `CORS_ORIGINS` is unset, `*`, `http://` or localhost
+- `TEST_DATABASE_URL` is set
+- unapproved recipe sources are enabled
+
+## 4. Apply migrations before the backend's first deploy (owner)
+
+Render runs a pre-deploy command for **paid** web services only. The Blueprint uses the **free** plan, so you run
+migrations yourself from your PC, against the *direct* Neon connection, before deploying. In PowerShell (the
+variable lives only in this window and is gone when you close it):
+
+```powershell
+cd backend
+$env:MIGRATION_DATABASE_URL = Read-Host "Neon direct URL (postgresql+psycopg://...?sslmode=require)"
+.\.venv\Scripts\python -m alembic upgrade head        # schema, uses MIGRATION_DATABASE_URL
+.\.venv\Scripts\python -m app.importers.fdc           # USDA data (checksum-verified), approved source
+.\.venv\Scripts\python -m app.importers.ingredients   # ingredient catalogue (verified mappings only are used)
+Remove-Item Env:MIGRATION_DATABASE_URL
+```
+
+Notes:
+- **Don't run the Mendeley importer.** It refuses non-local hosts anyway.
+- **Local `.env` stays safe:** its `ENVIRONMENT=development` and `DATABASE_URL` are untouched. The importers and
+  Alembic prefer `MIGRATION_DATABASE_URL` when it is set.
+- **Readiness blocks un-migrated deploys:** the health check `/api/health/ready` answers 200 only when the
+  database's Alembic revision equals the code's. A deploy against an un-migrated or outdated database fails its
+  health check, and Render keeps the previous version.
+- **On a paid plan:** uncomment `preDeployCommand: python -m alembic upgrade head` in `render.yaml`. Then add
+  `MIGRATION_DATABASE_URL` (secret, `sync: false`) to the backend, so migrations run automatically and a failure
+  cancels the deploy.
+
+## 5. Create the services from the Blueprint (owner)
+
+1. Render Dashboard → **New → Blueprint** → choose this repository, branch `main`.
+2. Render reads `render.yaml` and asks for `DATABASE_URL` (the only `sync: false` value). Paste the **pooled** string.
+3. Check the backend's assigned URL. If it isn't `https://food-intelligence-api.onrender.com` (names are global,
+   so Render may add a suffix), edit the `/api/*` rewrite destination in `render.yaml` to the real URL, commit, and
+   sync the Blueprint.
+4. Both services have `autoDeployTrigger: off`: you deploy deliberately, after migrations.
+
+## 6. Deploy the backend and verify readiness
+
+1. Deploy `food-intelligence-api`.
+2. `https://<backend>.onrender.com/api/health` → `{"status":"ok", "environment":"production", …}`
+3. `https://<backend>.onrender.com/api/health/ready` → 200 with `"database":"ok"` and `"schema_revision":"0002"`.
+   A 503 says which part failed (`not_configured`, `unavailable`, `not_migrated`, `outdated`) without any details.
+4. `/api/docs` and `/api/openapi.json` → 404 (API docs are local-only).
+5. The logs show one JSON object per line and no URLs, passwords, IP addresses or query strings.
+
+## 7. Deploy the frontend
+
+Deploy `food-intelligence`. The build runs `cd frontend && npm ci && npm run build` and publishes `frontend/dist`.
+
+## 8. Verify the live application
+
+| Check | Expected |
+|---|---|
+| Open `https://<frontend>.onrender.com/` and every page (Home, Find recipes, Nutrition explorer, Meal planner, Favorites, an unknown URL) | pages render; reloading a deep link (e.g. `/recipes`) works (SPA rewrite) |
+| Nutrition explorer: search "lentils" | USDA foods listed, through `/api/*` on the **frontend's** origin |
+| Browser devtools console | no Content-Security-Policy violations |
+| Response headers of the page | `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Strict-Transport-Security` |
+| Find recipes | no recipes yet: no recipe source is approved for publication (docs/DATA_SOURCES.md) |
+| **Rewrite behaviour** (not verifiable locally) | API responses arrive through the rewrite with their status codes; check that the backend's security headers are present on `/api/health` |
+| **`TRUSTED_PROXY_HOPS`** | the backend's request logs record `forwarded_entries`, the *number* of X-Forwarded-For entries (never the addresses). For ordinary browser traffic through the rewrite this is the number of Render proxies. Set `TRUSTED_PROXY_HOPS` to that number, if it is higher than 1, and redeploy. Too high lets clients forge their address; too low makes all users share one limit |
+
+## 9. Security measures and their limits
+
+- **Rate limiting is in-process.** Every running backend process keeps its own counters in memory:
+  - limits are **not shared** between instances or workers; N instances allow N × the configured rate
+  - counters reset on every restart, deploy, and free-plan spin-down
+  - acceptable for one free/starter instance; scaling out needs a shared store (e.g. Render Key Value/Redis)
+
+  The limits are per client, **per endpoint group** (`/api/health*` is exempt):
+
+  | Endpoint group | Limit |
+  |---|---|
+  | search | 30/min |
+  | lookups | 120/min |
+  | accounts (from C5) | 10/min |
+  | everything else | 300/min |
+
+  Clients are identified by a salted hash of their address (the salt is random per process), so no address is kept or logged.
+- **Request limits:** bodies over 64 KiB (declared or streamed) get 413, and URLs over 2,048 characters get 414.
+  Query parameters are bounded per endpoint (at most 20 ingredients, 50 results per page, etc.).
+- **Errors:**
+  - unexpected errors return `{"detail": "Internal server error", "request_id": …}`
+  - database failures return a generic 503
+  - validation errors list the fields but never echo submitted values
+  - details go only to the redacted logs, findable by `request_id`
+- **Security headers:**
+  - the API sends `default-src 'none'` CSP, `nosniff`, `DENY` framing, `no-referrer`, a restrictive
+    `Permissions-Policy`, `Cross-Origin-Resource-Policy: same-origin`, `Cache-Control: no-store`, and HSTS when deployed
+  - the static site's headers are set in `render.yaml` (Render applies them; FastAPI can't)
+  - the site's CSP allows only its own scripts and `connect-src`, plus Google Fonts CSS/fonts. It has **no
+    `unsafe-inline`**, which works because the build has no inline scripts or styles (tested in
+    `tests/test_deployment_config.py`)
+- **Log redaction** only covers the app's own log handler. A platform or tool that attaches another handler to
+  Python logging would receive unredacted records. Production uses only the app's handler, and Uvicorn's access log
+  is off.
+- **Free-plan behaviour:**
+  - the backend sleeps after 15 minutes without traffic and needs about a minute to wake
+  - Neon's free compute also suspends
+  - the first request after a quiet period is slow, and the readiness check may briefly report `unavailable`
+- **Not yet verified on Render:** how the external rewrite forwards non-GET requests, request bodies, cookies and
+  client addresses, and whether the site headers also apply to rewritten responses. Check these in step 8 before C5
+  adds accounts.
+- **No custom domain** at this stage, so HSTS covers only the two `onrender.com` hosts (`includeSubDomains` is not
+  set, deliberately).
+
+## 10. How C4 was checked locally (2026-10-14)
+
+- **Backend:** tests for production settings, CORS, headers, rate limits, size limits, safe errors, log redaction
+  and `render.yaml` assumptions (`tests/test_config_and_safety.py`, `tests/test_security.py`,
+  `tests/test_deployment_config.py`).
+- **`render.yaml` schema:** validated against Render's published schema (`https://render.com/schema/render.yaml.json`).
+  A deliberately broken copy was rejected.
+- **Production-mode smoke test:** Uvicorn ran locally with `ENVIRONMENT=production` and the local *test* database
+  URL plus `sslmode=require`. Local PostgreSQL has no TLS, so the database was correctly unreachable.
+  - Unsafe configurations were refused at startup with value-free messages: no database, no TLS, `DEBUG`, `*` CORS,
+    the unapproved-source override.
+  - The running server sent HSTS and the security headers, and no `Server` header.
+  - Readiness reported 503 `unavailable`; database-backed endpoints gave a generic 503; docs gave 404.
+  - CORS answered only the configured origin.
+  - The 4th search within a minute got 429 with `Retry-After`, and other clients were unaffected.
+  - Oversized requests got 414 and 413; 422 responses didn't echo values.
+  - All 29 log lines were JSON, with no password, client address or query string.
+- **Browser check of the static-site headers:** a local stand-in served the production build with `render.yaml`'s
+  headers and rewrite rules, proxying `/api/*` to a local development backend. In Chrome:
+  - all pages rendered, and the Google fonts loaded
+  - autocomplete and Nutrition Explorer worked through the proxy, with no CSP violations
+  - framing was refused
+  - an injected inline script, a third-party image and a third-party fetch were blocked, proving the policy is enforced
+
+  Render's own handling of the rewrite can only be confirmed after deployment (step 8).

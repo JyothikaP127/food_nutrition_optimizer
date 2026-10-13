@@ -13,7 +13,17 @@ NEON_DIRECT = "postgresql+psycopg://u:pw@ep-x-123.eu-central-1.aws.neon.tech/foo
 
 
 def settings(**kwargs: object) -> Settings:
+    """Settings without .env. ENVIRONMENT defaults to "test" here; deployed-mode tests pass it explicitly."""
+    kwargs.setdefault("environment", "test")
     return Settings(_env_file=None, **kwargs)  # type: ignore[call-arg]
+
+
+def production(**kwargs: object) -> Settings:
+    """A minimal VALID production configuration (fake Neon URL; nothing connects to it)."""
+    kwargs.setdefault("database_url", NEON_POOLED)
+    kwargs.setdefault("cors_origins", "https://food-intelligence.onrender.com")
+    kwargs.setdefault("environment", "production")
+    return settings(**kwargs)
 
 
 def test_migration_url_falls_back_to_app_url() -> None:
@@ -24,9 +34,11 @@ def test_migration_url_falls_back_to_app_url() -> None:
 
 def test_missing_environment_defaults_to_production(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("ENVIRONMENT", raising=False)
-    assert settings().environment == "production"
+    with pytest.raises(ValidationError) as info:
+        Settings(_env_file=None)  # type: ignore[call-arg]  # unset -> production -> fails without a database URL
+    assert "Unsafe production configuration" in str(info.value) and "DATABASE_URL is required" in str(info.value)
     with pytest.raises(ValidationError):
-        settings(allow_unapproved_recipe_sources=True)  # unset environment -> production -> refused
+        Settings(_env_file=None, allow_unapproved_recipe_sources=True)  # type: ignore[call-arg]
 
 
 def test_override_refused_on_render_whatever_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -108,6 +120,69 @@ def test_test_database_must_differ_from_app_database() -> None:
 def test_unresolved_rights_importer_refuses_production_and_remote_hosts() -> None:
     assert_local_evaluation_target(settings(environment="development"), LOCAL_APP)
     with pytest.raises(RefusedTarget):
-        assert_local_evaluation_target(settings(environment="production"), LOCAL_APP)
+        assert_local_evaluation_target(production(), LOCAL_APP)
     with pytest.raises(RefusedTarget):
         assert_local_evaluation_target(settings(environment="development"), NEON_DIRECT)
+
+
+# --- C4: fail-safe deployed configuration ---------------------------------------------------------------------------
+
+def test_valid_production_configuration_loads() -> None:
+    s = production()
+    assert s.deployed and not s.api_docs_enabled and s.cors_origins == ["https://food-intelligence.onrender.com"]
+    assert production(database_url=NEON_POOLED.replace("sslmode=require", "sslmode=verify-full")).deployed
+
+
+@pytest.mark.parametrize("environment", ["production", "staging"])
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"database_url": None}, "DATABASE_URL is required"),
+        ({"database_url": NEON_POOLED.replace("?sslmode=require", "")}, "DATABASE_URL must use TLS"),
+        ({"database_url": NEON_POOLED.replace("sslmode=require", "sslmode=prefer")}, "DATABASE_URL must use TLS"),
+        ({"database_url": NEON_POOLED.replace("sslmode=require", "sslmode=disable")}, "DATABASE_URL must use TLS"),
+        ({"database_url": NEON_POOLED.replace("postgresql+psycopg", "postgresql")}, "must start with postgresql+psycopg://"),
+        ({"migration_database_url": NEON_DIRECT.replace("?sslmode=require", "")}, "MIGRATION_DATABASE_URL must use TLS"),
+        ({"debug": True}, "DEBUG must be false"),
+        ({"cors_origins": "*"}, "CORS_ORIGINS may only list https://"),
+        ({"cors_origins": "http://localhost:5173"}, "CORS_ORIGINS may only list https://"),
+        ({"log_level": "DEBUG"}, "LOG_LEVEL=DEBUG"),
+    ],
+)
+def test_unsafe_deployed_configuration_is_refused(environment: str, overrides: dict[str, object], message: str) -> None:
+    with pytest.raises(ValidationError) as info:
+        production(environment=environment, **overrides)
+    assert message in str(info.value) and "pw@" not in str(info.value) and "neon.tech" not in str(info.value)
+
+
+def test_cors_must_be_explicit_when_deployed() -> None:
+    with pytest.raises(ValidationError, match="CORS_ORIGINS must be set explicitly"):
+        Settings(_env_file=None, environment="production", database_url=NEON_POOLED)  # type: ignore[call-arg]
+
+
+def test_test_database_url_is_refused_when_deployed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TEST_DATABASE_URL", LOCAL_TEST)
+    with pytest.raises(ValidationError, match="TEST_DATABASE_URL must not be set"):
+        production()
+    assert settings(environment="development").environment == "development"  # fine locally
+
+
+def test_development_and_test_do_not_require_tls() -> None:
+    for environment in ("development", "test"):
+        assert settings(environment=environment, database_url=LOCAL_APP, debug=True).database_url == LOCAL_APP
+
+
+@pytest.mark.parametrize("environment", ["development", "test", "staging", "production"])
+def test_unapproved_sources_refused_on_render_in_every_environment(environment: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RENDER", "true")
+    with pytest.raises(ValidationError):
+        production(environment=environment, allow_unapproved_recipe_sources=True)
+
+
+def test_unsafe_configuration_errors_name_settings_not_values() -> None:
+    secret = "postgresql+psycopg://app:VerySecret123@ep-secret-host.neon.tech/x"  # no TLS
+    with pytest.raises(ValidationError) as info:
+        production(database_url=secret, migration_database_url=secret, debug=True)
+    text = str(info.value) + repr(info.value)
+    assert "VerySecret123" not in text and "ep-secret-host" not in text and "input_value" not in text
+    assert "DATABASE_URL must use TLS" in text and "DEBUG must be false" in text  # all problems reported at once

@@ -55,7 +55,7 @@ Status: ✅ done · 🔄 in progress · ⏳ not started
 - ✅ Frontend tests (Vitest + Testing Library): 42 tests in C2 (API client, `useApi`, ingredient input, navbar,
   Home, Find Recipes, Recipe Details, Nutrition Explorer)
 - ⏳ Meal-planner component tests (with C5, when it becomes persistent)
-- ⏳ Backend linting/formatting (Ruff) and type checking (not part of the C2 scope as agreed; scheduled with C4)
+- ✅ Backend linting with Ruff (C4; `backend/ruff.toml`, lint only). ⏳ Static type checking (mypy) not set up
 - Optional: CI workflow running tests, lint and build on each push
 
 ### Phase 2: Database and data layer ✅ (committed as `85e6d27`)
@@ -114,7 +114,10 @@ Vitest + Testing Library for frontend tests (Playwright optional); the transcrip
   (spaced fractions, "(optional)"); calculator: published clove/sprig weights, density-checked volume scaling,
   SR "tablespoon" portions, exact portion ratios; 16 golden nutrition tests on real USDA records.
   Linking 70.4% → 80.5%; recipes with complete energy still 0.
-- **C4** ⏳ Production preparation (Render config, deployment runbook, CORS, security headers, rate limiting)
+- **C4** ✅ (awaiting review): `render.yaml` (validated against Render's schema) and `docs/DEPLOYMENT.md`; fail-safe
+  production settings (TLS database URL, no debug, explicit https CORS); security headers (API and static site CSP);
+  in-process rate limiting (429), request-size limits (413/414); redacted JSON logs and safe error responses; Ruff;
+  production-mode smoke test and a browser CSP check. **Not deployed**: the owner creates Neon/Render (DEPLOYMENT.md).
 - **C5** ⏳ Accounts, persistent favorites and meal plans
 - **C6** ⏳ Recipe sources: document the Archana's Kitchen permission and review publication status; Wikibooks importer
 - **C7** ⏳ Deployment with the owner, final documentation and handover

@@ -578,3 +578,77 @@ Nothing implemented yet: no schema, no imports, no cloud resources.
   - no import or migration; 0 public recipes
 - **Final metrics** (same method): 80.5% linked, 1,518 sampled lines with grams, line-level energy coverage 30.9%,
   recipes with complete energy still **0**.
+
+---
+
+## Session 13: 2026-10-14: C3 committed; checkpoint C4 (production preparation and security)
+
+### C3 commit
+- Final catalogue decisions applied (see Session 12 addendum). 26 approved paths staged, staged-diff secret scan
+  clean. Committed as **`d7101f7`** with the owner's exact message, pushed normally (`ea36cfd..d7101f7`).
+
+### Research (Render documentation and published Blueprint schema)
+- **Rewrite destinations:** a static-site rewrite destination may be "a full, publicly accessible URL", and paths
+  that exist as files are never rewritten.
+- **Pre-deploy command:** documented for **paid** web services; free instances sleep after 15 min.
+- **Version pinning:** `PYTHON_VERSION` / `NODE_VERSION` env vars take precedence over files.
+- **A documentation conflict:** whether `staticPublishPath` is relative to `rootDir` (the YAML reference says the
+  repo root, the monorepo page says rootDir), so the static site doesn't use `rootDir`.
+- **Schema:** the Blueprint was validated against `render.com/schema/render.yaml.json`, and a deliberately broken
+  copy fails.
+
+### Changes
+- **`render.yaml`:**
+  - **Backend web service:** free plan, Singapore, `rootDir: backend`, pinned build, readiness health check,
+    `autoDeployTrigger: off`, `DATABASE_URL` as `sync: false`.
+  - **Static site:** `/api/*` rewrite to the backend (same origin) plus the SPA fallback, a strict CSP and other headers.
+  - **`backend/constraints.txt`:** exact tested runtime versions; resolves to Linux wheels for CPython 3.11.
+- **Fail-safe settings** (`app/config.py`): staging/production refuse to start with no or non-TLS database URLs,
+  `DEBUG`, implicit/`*`/http/localhost CORS, `TEST_DATABASE_URL`, `LOG_LEVEL=DEBUG` or unapproved sources.
+  Messages name the setting, never the value.
+- **`app/security.py`:**
+  - **Hardening:** request id, JSON request log, security headers on every response, generic 500.
+  - **Size limits:** 413/414.
+  - **Rate limits:** in-process token buckets keyed by a salted client hash, with 429 + `Retry-After`; per-process
+    by design (documented).
+- **`app/logging_config.py`:** JSON logs that redact database URLs, passwords, hosts and secret-like pairs, with
+  Uvicorn's access log off.
+- **`app/main.py`:**
+  - CORS restricted (GET, Accept/Content-Type, no credentials yet)
+  - 422 without echoed input, DB errors → generic 503
+  - API docs local-only
+  - `create_app(settings)` for tests
+- **Ruff** (`ruff.toml`, lint only): import order fixed in 7 files and 5 long lines wrapped. Applied migrations
+  are exempt from style rules; catalogue data is exempt from line length.
+- **Frontend:**
+  - a 429 message in `api.ts`
+  - `engines` in `package.json`
+  - Vitest and Testing Library timeouts raised. Under the current machine load, page tests intermittently exceeded
+    the 1 s/5 s defaults. The assertions are unchanged; 4 consecutive full runs passed afterwards.
+- **Tests:**
+  - **New:** `test_security.py` (28), `test_deployment_config.py` (7), and 29 production-configuration cases in
+    `test_config_and_safety.py`.
+  - **Existing helpers** now state `environment="test"` explicitly; a bare `Settings()` is production and refuses
+    to load without a database URL.
+  - **Shared test app:** its rate limits are off.
+
+### Smoke tests (local only; nothing deployed)
+- **Production mode, local test database URL plus `sslmode=require`** (local PostgreSQL has no TLS, so the
+  database is unreachable):
+  - unsafe configurations are refused at startup, and no password appears in the output
+  - headers present, including HSTS, and no `Server` header
+  - readiness 503 `unavailable`; search returns a generic 503; docs 404
+  - CORS answers only the configured origin
+  - 429 on the 4th search, with other clients unaffected
+  - 413 and 414; 422 without echoed values
+  - 29 log lines, all JSON, with no password, IP address or query string
+- **Static-site headers in Chrome** (local stand-in serving the production build with `render.yaml`'s headers and
+  rewrites, `/api` proxied to a development backend):
+  - all pages render and the fonts load
+  - autocomplete and Nutrition Explorer work, with 0 CSP violations
+  - framing is refused
+  - an injected inline script, a third-party image and a third-party fetch are blocked (negative control)
+
+### Environment note
+- Test runs were 3–4× slower than in C3 across the board, including code C4 didn't touch. OneDrive sync was the top
+  CPU consumer.

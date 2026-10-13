@@ -243,7 +243,10 @@ def import_dataset(
     release_id = session.execute(
         release_stmt.on_conflict_do_update(
             index_elements=[DataSourceRelease.data_source_id, DataSourceRelease.version],
-            set_={k: release_stmt.excluded[k] for k in ("source_url", "file_name", "file_size_bytes", "sha256", "downloaded_at", "imported_at")},
+            set_={
+                k: release_stmt.excluded[k]
+                for k in ("source_url", "file_name", "file_size_bytes", "sha256", "downloaded_at", "imported_at")
+            },
         ).returning(DataSourceRelease.id)
     ).scalar_one()
 

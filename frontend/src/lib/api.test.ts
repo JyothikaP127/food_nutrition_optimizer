@@ -16,6 +16,7 @@ describe('api client', () => {
   it.each([
     [404, 'Not found.'],
     [422, 'Some search values are invalid. Please adjust them and try again.'],
+    [429, 'Too many requests in a short time. Please wait a moment and try again.'],
     [503, 'The service is temporarily unavailable. Please try again shortly.'],
   ])('maps HTTP %i to a user-safe message', async (status, message) => {
     mockApi({ '/api/recipes/x': () => json({ detail: 'internal detail' }, status) })

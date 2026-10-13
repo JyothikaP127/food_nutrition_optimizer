@@ -3,3 +3,7 @@
 pytest>=8.0,<10.0
 # HTTP client used by FastAPI's TestClient (Starlette now recommends httpx2 over httpx).
 httpx2>=2.13,<3.0
+# Lint (configuration in ruff.toml): python -m ruff check .
+ruff>=0.17,<0.18
+# Used by tests/test_deployment_config.py to read render.yaml (also installed by uvicorn[standard]).
+PyYAML>=6.0,<7.0

@@ -165,36 +165,63 @@ data_source ──< data_source_release (version, file, size, sha256)
 | Variable | Where | Purpose |
 |---|---|---|
 | `APP_NAME`, `ENVIRONMENT`, `DEBUG` | backend | Basic app metadata/behaviour |
-| `CORS_ORIGINS` | backend | Comma-separated browser origins allowed to call the API |
+| `CORS_ORIGINS` | backend | Comma-separated browser origins allowed to call the API. Deployed: `https://` only, must be set explicitly (empty = same-origin) |
 | `DATABASE_URL` | backend | App connection (secret). Neon: pooled string |
 | `MIGRATION_DATABASE_URL` | backend | Migrations and imports (secret). Neon: direct string. Optional locally |
 | `TEST_DATABASE_URL` | backend tests | Local `food_intelligence_test` only; never in production |
 | `ENVIRONMENT` | backend | `development`, `test`, `staging` or `production`. **Defaults to `production` if unset** (fail safe) |
 | `ALLOW_UNAPPROVED_RECIPE_SOURCES` | backend | Show `pending_review` recipes for local evaluation; rejected unless `ENVIRONMENT` is development or test, and **always rejected when `RENDER` is set** (any Render service) |
 | `PANTRY_STAPLES` | backend | Comma-separated catalogue names never counted as missing in search (default `water,salt`; empty disables) |
+| `RATE_LIMIT_ENABLED`, `RATE_LIMIT_SEARCH`/`_LOOKUP`/`_AUTH`/`_DEFAULT` | backend | In-process limits, e.g. `30/minute` |
+| `TRUSTED_PROXY_HOPS` | backend | Proxies that append to X-Forwarded-For (0 locally, 1 on Render; confirm after deploy) |
+| `MAX_REQUEST_BODY_BYTES`, `MAX_URL_LENGTH` | backend | Request size limits (413/414) |
+| `LOG_FORMAT`, `LOG_LEVEL` | backend | `json` or `text`; `DEBUG` refused when deployed |
 | `VITE_API_BASE_URL` | frontend (build time) | API origin if not same-origin |
 | `VITE_DEV_PROXY_TARGET` | frontend (dev only) | Where the dev server proxies `/api` |
 
-## Deployment design (target: Phase 8)
+## Deployment design (prepared in C4; not deployed yet)
 
-The structure was chosen so that production differs from development only in configuration:
+Full runbook: [DEPLOYMENT.md](DEPLOYMENT.md). Blueprint: `render.yaml`.
 
-1. **Frontend**: `npm run build` → upload/serve `frontend/dist/` (Nginx, or a static host).
-   Configure SPA fallback (`try_files $uri /index.html`) so client-side routes work.
-2. **Backend**: run `uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers N`
-   (or Gunicorn with Uvicorn workers) in a container or as a system service, with production env vars.
-3. **Reverse proxy** on one domain: `/` → static frontend, `/api/` → backend. Same origin means no CORS,
-   one TLS certificate, and it works the same on the internet or an intranet hostname.
-4. **PostgreSQL**: a dedicated **Neon** project (`food-intelligence`), separate from every other project. The app
-   uses the pooled string as `DATABASE_URL`, and Render's pre-deploy step runs `alembic upgrade head` with the
-   direct string as `MIGRATION_DATABASE_URL`. USDA data is imported with the same checksum-verified importer.
-   **Production is populated only by migrations + approved, verified imports, never by restoring a local
-   database dump**, which could contain unapproved (e.g. Mendeley) recipe data. See `docs/DATA_SOURCES.md`.
-   Free plan (verified 2026-10-13): 1 GB per project, scale-to-zero after 5 minutes. Not created yet.
-5. **Secrets** are injected as environment variables by the host or container platform, never baked into images.
+1. **Frontend**: Render Static Site. It builds `frontend/` with `npm ci && npm run build` (Node 24.19.0) and
+   publishes `frontend/dist`. Its routes rewrite `/api/*` to the backend's URL, then `/*` to `/index.html` (SPA).
+   The browser therefore talks to a single origin: no CORS, and first-party cookies for accounts (C5).
+   Security headers (strict CSP without `unsafe-inline`, frame denial, HSTS…) are set in `render.yaml`.
+2. **Backend**: Render Web Service (`rootDir: backend`, Python 3.11.9).
+   - **Build:** `pip install -r requirements.txt -c constraints.txt` (exact tested versions).
+   - **Start:** `uvicorn app.main:app` without its access log or `Server` header.
+   - **Health check:** `/api/health/ready` (database reachable *and* schema at the expected revision).
+3. **PostgreSQL**: a dedicated **Neon** project in the same region (Singapore).
+   - **Connections:** the app uses the pooled string as `DATABASE_URL`, with TLS required. Migrations and the USDA
+     import use the direct string as `MIGRATION_DATABASE_URL`.
+   - **Running migrations:** on the free plan the owner runs them before a deploy, because Render's pre-deploy
+     command is for paid plans; on a paid plan it can run as `preDeployCommand`.
+   - **How production is filled:** only by migrations and approved, checksum-verified imports, **never by
+     restoring a local dump**, which could contain unapproved (e.g. Mendeley) recipe data. See `docs/DATA_SOURCES.md`.
+4. **Secrets** are entered in the Render Dashboard (`sync: false`), never in Git, `render.yaml` or `VITE_*` variables.
 
-Planned artefacts: `backend/Dockerfile`, `frontend/Dockerfile` (multi-stage: Node build → Nginx),
-`deploy/nginx.conf`, `docker-compose.yml`.
+### Request handling and protection (`app/security.py`, `app/logging_config.py`, `app/main.py`)
+
+Middleware order, outermost first:
+1. **Hardening:** request id; one JSON log line per request (method, path, status, duration; no query, IP or
+   headers); security headers on every response; unhandled exceptions become a generic JSON 500.
+2. **CORS:** configured `https://` origins only, `GET`, `Accept`/`Content-Type`, no credentials yet. Empty when
+   same-origin.
+3. **Size limits:** 414 for URLs over 2,048 characters; 413 for bodies over 64 KiB, declared or streamed.
+4. **Rate limits:** in-process token buckets per hashed client address and endpoint group, returning 429 with
+   `Retry-After`.
+   - **Groups:** search 30/min, lookups 120/min, accounts 10/min, others 300/min; health checks are exempt.
+   - **Not shared:** counters aren't shared between instances and reset on restart (see DEPLOYMENT.md §9).
+
+Exception handlers:
+- **Validation errors** (422) list fields without echoing values.
+- **Database errors** become a generic 503.
+- **Logging:** both are logged through a formatter that redacts database URLs, passwords, hosts and
+  `password=`/`token=`-style pairs.
+
+**Deployed environments fail fast:** staging and production refuse to start without a TLS `DATABASE_URL`, with
+`DEBUG`, without explicit `https://` CORS origins, with `TEST_DATABASE_URL` set, or with unapproved sources enabled.
+The error names the setting and never its value. API docs (`/api/docs`) exist only in development and test.
 
 ## Key decisions
 
@@ -231,3 +258,7 @@ Planned artefacts: `backend/Dockerfile`, `frontend/Dockerfile` (multi-stage: Nod
 | D29 | Pantry staples (water, salt) are a configurable search-only rule | Common recipe lines shouldn't count as missing; nutrition must stay unchanged |
 | D30 | (C3, refines D17) A volume unit without its own USDA portion is scaled from the food's published volume portions only if they imply the same density within 1%; clove/sprig counts use a USDA portion with exactly that word. Grams from these are computed, not stored | Still only published weights for the same food; disagreement (e.g. ground vs whole, chopped vs sliced) means no value |
 | D31 | (C3) Catalogue mappings found by the assistant are loaded as `proposed` and need the owner's approval before they become `verified` | Nutrition must rest on reviewed matches; proposals can still be measured with `python -m app.evaluation --include-proposed` |
+| D32 | (C4) Render static site rewrites `/api/*` to the backend (same origin) instead of cross-origin API calls | `*.onrender.com` subdomains are different sites, so cross-origin cookies would be third-party; same-origin also allows `connect-src 'self'` and no CORS |
+| D33 | (C4) Free plan; migrations run by the owner before deploys; readiness check gates deploys | Render's pre-deploy command is documented for paid services only; a deploy against an un-migrated database fails its health check instead of serving errors |
+| D34 | (C4) In-process rate limiting, documented as per-process | One instance today; a shared store (Key Value/Redis) would add a paid service and is only needed when scaling out |
+| D35 | (C4) Ruff for lint only (no `ruff format`), applied migrations exempt from style rules | Avoid repository-wide reformatting; applied migrations are historical records |

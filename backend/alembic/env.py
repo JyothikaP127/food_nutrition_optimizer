@@ -10,9 +10,9 @@ On Neon, MIGRATION_DATABASE_URL must be the direct (non "-pooler") connection st
 
 from logging.config import fileConfig
 
-from alembic import context
 from sqlalchemy import Connection
 
+from alembic import context
 from app.config import get_settings
 from app.db import create_db_engine
 from app.models import Base

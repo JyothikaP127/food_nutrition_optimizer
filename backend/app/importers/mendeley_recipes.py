@@ -33,9 +33,7 @@ from sqlalchemy.orm import Session
 from app.config import BACKEND_DIR, Settings, get_settings
 from app.db import assert_well_formed_url, create_db_engine
 from app.importers.fdc import sha256_of
-from app.models import (
-    Course, Cuisine, DataSource, DataSourceRelease, DietTag, Recipe, RecipeDietTag, RecipeIngredient, RecipeInstruction,
-)
+from app.models import Course, Cuisine, DataSource, DataSourceRelease, DietTag, Recipe, RecipeDietTag, RecipeIngredient, RecipeInstruction
 from app.recipes.parsing import parse_ingredient_line, split_ingredient_list
 from app.reference_data import seed_reference_data, units_by_code
 

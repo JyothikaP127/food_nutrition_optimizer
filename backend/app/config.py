@@ -2,17 +2,43 @@
 
 Secrets (database passwords, API keys) must only ever come from the environment,
 never from source code. See `.env.example` for the available variables.
+
+Deployed environments (ENVIRONMENT=staging or production, the default) are validated at startup and refuse to
+start with unsafe or missing settings: no DATABASE_URL, a database URL without TLS, DEBUG on, a wildcard or
+plain-http CORS origin, TEST_DATABASE_URL present, or unapproved recipe sources enabled. Error messages name the
+setting and the fix, never its value.
 """
 
 import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import parse_qs, urlsplit
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
+DEPLOYED_ENVIRONMENTS = ("staging", "production")
+# libpq sslmode values that guarantee an encrypted connection ("prefer"/"allow" silently fall back to plain text).
+TLS_SSLMODES = ("require", "verify-ca", "verify-full")
+
+
+def _url_sslmode(url: str) -> str | None:
+    """The sslmode query parameter of a database URL (None if absent). Never raises, never returns the URL."""
+    try:
+        values = parse_qs(urlsplit(url).query).get("sslmode")
+    except ValueError:
+        return None
+    return values[-1] if values else None
+
+
+def _rate(value: str) -> str:
+    """Validate "<count>/<second|minute|hour>"; the value is not secret, so it may appear in the message."""
+    count, _, period = value.partition("/")
+    if not count.isdigit() or int(count) < 1 or period not in ("second", "minute", "hour"):
+        raise ValueError(f"rate limits look like '60/minute' (got {value!r})")
+    return value
 
 
 class Settings(BaseSettings):
@@ -49,6 +75,24 @@ class Settings(BaseSettings):
     # deployed environment (staging or production), because those are reachable by others.
     allow_unapproved_recipe_sources: bool = False
 
+    # --- Request protection (app/security.py) -----------------------------------------------------------------
+    # In-process rate limits per client, "<count>/<second|minute|hour>". Per process: NOT shared between instances.
+    rate_limit_enabled: bool = True
+    rate_limit_search: str = "30/minute"       # /api/recipes/search, /api/foods/search (most database work)
+    rate_limit_lookup: str = "120/minute"      # /api/ingredients autocomplete, recipe/food detail and nutrition
+    rate_limit_auth: str = "10/minute"         # /api/auth/* (accounts arrive in C5)
+    rate_limit_default: str = "300/minute"     # every other /api path (health checks are exempt)
+    # How many proxies in front of the app append to X-Forwarded-For. 0 = use the TCP peer address (local).
+    # On Render the right value must be confirmed after deployment (docs/DEPLOYMENT.md); a value that is too high
+    # lets clients spoof their address, too low makes all users share one limit.
+    trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
+    max_request_body_bytes: int = Field(default=64 * 1024, ge=1024, le=10 * 1024 * 1024)
+    max_url_length: int = Field(default=2048, ge=256, le=16384)
+
+    # --- Logging ---------------------------------------------------------------------------------------------
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    log_format: Literal["json", "text"] = "json"
+
     # Pantry staples: catalogue ingredient names assumed to be available, so they never count as a
     # missing ingredient in recipe search (they are reported separately). Comma-separated in the
     # environment, e.g. PANTRY_STAPLES=water,salt ; set it empty to disable. Nutrition is unaffected:
@@ -70,6 +114,49 @@ class Settings(BaseSettings):
         if isinstance(value, list):
             return [" ".join(str(v).lower().split()) for v in value if str(v).strip()]
         return value
+
+    @field_validator("rate_limit_search", "rate_limit_lookup", "rate_limit_auth", "rate_limit_default")
+    @classmethod
+    def check_rate(cls, value: str) -> str:
+        return _rate(value)
+
+    @property
+    def deployed(self) -> bool:
+        return self.environment in DEPLOYED_ENVIRONMENTS
+
+    @property
+    def api_docs_enabled(self) -> bool:
+        """Interactive API docs only locally: they widen the attack surface and need a looser CSP."""
+        return not self.deployed
+
+    @model_validator(mode="after")
+    def validate_deployed_settings(self) -> "Settings":
+        """Fail fast in staging/production. Messages name the variable and the fix, never a value."""
+        if not self.deployed:
+            return self
+        problems = []
+        if not self.database_url:
+            problems.append("DATABASE_URL is required (the Neon pooled connection string)")
+        for name, url in (("DATABASE_URL", self.database_url), ("MIGRATION_DATABASE_URL", self.migration_database_url)):
+            if url and not url.startswith("postgresql+psycopg://"):
+                problems.append(f"{name} must start with postgresql+psycopg://")
+            if url and _url_sslmode(url) not in TLS_SSLMODES:
+                problems.append(f"{name} must use TLS: add ?sslmode=require (or verify-full)")
+        if self.debug:
+            problems.append("DEBUG must be false")
+        if "cors_origins" not in self.model_fields_set:
+            problems.append("CORS_ORIGINS must be set explicitly (the frontend URL, or empty for a same-origin setup)")
+        for origin in self.cors_origins:
+            if origin == "*" or not origin.startswith("https://") or "localhost" in origin or "127.0.0.1" in origin:
+                problems.append("CORS_ORIGINS may only list https:// frontend origins (no '*', http or localhost)")
+                break
+        if os.environ.get("TEST_DATABASE_URL"):
+            problems.append("TEST_DATABASE_URL must not be set outside local development")
+        if self.log_level == "DEBUG":
+            problems.append("LOG_LEVEL=DEBUG is not allowed when deployed")
+        if problems:
+            raise ValueError(f"Unsafe {self.environment} configuration: " + "; ".join(problems))
+        return self
 
     @model_validator(mode="after")
     def forbid_unapproved_sources_when_deployed(self) -> "Settings":
