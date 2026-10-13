@@ -318,3 +318,16 @@ def test_pantry_staples_do_not_change_nutrition(db_session: Session, world) -> N
 )
 def test_diet_filter_bounds(client: TestClient, world, diets: list[str], status: int) -> None:  # type: ignore[no-untyped-def]
     assert client.get("/api/recipes/search", params={"ingredient": "alpha", "diet": diets}).status_code == status
+
+
+def test_nutrition_reports_volume_scaled_lines(client: TestClient, world, db_session: Session) -> None:  # type: ignore[no-untyped-def]
+    _recipe(db_session, world["r1"].data_source, "r6", ["2 tbsp Alpha"], servings=1)
+    link_recipe_ingredients(db_session)
+    response = client.get("/api/recipes/fixture-r6/nutrition")
+    assert response.status_code == 200
+    line = response.json()["lines"][0]
+    # Alpha's only volume portion is "cup, chopped" = 91 g, so 2 tbsp = 2/16 cup = 11.375 g (shown rounded to 0.1 g)
+    assert line["grams_method"] == "fdc_portion_scaled" and line["grams"] == 11.4
+    assert line["basis"].startswith("scaled to tbsp") and "cup, chopped = 91 g" in line["basis"]
+    n = _nutrients(response.json())
+    assert n["energy_kcal"]["total"] == 14.0 and n["energy_kcal"]["estimated"] is True  # 11.375 x 1.23 = 13.99

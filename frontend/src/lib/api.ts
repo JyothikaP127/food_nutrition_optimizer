@@ -190,7 +190,15 @@ export type RecipeNutrition = {
   recipe_servings: number | null
   servings: number | null
   nutrients: ApiNutrient[]
-  lines: { position: number; text: string; grams: number | null; grams_method: 'mass_unit' | 'fdc_portion' | null; food: string | null; status: string }[]
+  lines: {
+    position: number
+    text: string
+    grams: number | null
+    grams_method: 'mass_unit' | 'fdc_portion' | 'fdc_portion_scaled' | null
+    basis: string | null // how the grams were obtained, e.g. "USDA portion: 1 clove = 3 g"
+    food: string | null
+    status: string
+  }[]
   sources: string[]
   notes: string[]
 }

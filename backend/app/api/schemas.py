@@ -92,14 +92,17 @@ class NutrientValue(BaseModel):
     per_serving: float | None
     status: Literal["complete", "partial", "unavailable"]
     coverage: float = Field(description="Share of considered ingredient lines whose contribution is known, 0..1")
-    estimated: bool = Field(description="True if household measures (cup, tbsp...) were converted with USDA portion weights")
+    estimated: bool = Field(
+        description="True if household measures (cup, tbsp, clove...) were converted with USDA portion weights"
+    )
 
 
 class NutritionLine(BaseModel):
     position: int
     text: str
     grams: float | None
-    grams_method: Literal["mass_unit", "fdc_portion"] | None
+    grams_method: Literal["mass_unit", "fdc_portion", "fdc_portion_scaled"] | None
+    basis: str | None = Field(default=None, description='How the grams were obtained, e.g. "USDA portion: 1 clove = 3 g"')
     food: str | None
     status: str
 

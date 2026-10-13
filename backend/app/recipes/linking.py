@@ -86,3 +86,32 @@ def link_recipe_ingredients(session: Session, recipe_ids: Iterable[int] | None =
             session.expire(obj, ["ingredient_id", "ingredient"])
     session.flush()
     return len(updates), len(rows)
+
+
+def refresh_stale_links(session: Session) -> int:
+    """Clear or re-point links that the current catalogue no longer supports. Returns the number changed.
+
+    A line keeps its link if any of its candidate terms still names that ingredient. Otherwise (e.g. the alias that
+    linked it was removed from the catalogue) it gets the ingredient its terms now match, or none. Run it after a
+    catalogue change that removes or moves aliases; it is opt-in because it does change existing links.
+    """
+    index = term_index(session)
+    rows = session.execute(
+        select(RecipeIngredient.id, RecipeIngredient.ingredient_text, RecipeIngredient.ingredient_id).where(
+            RecipeIngredient.ingredient_id.is_not(None)
+        )
+    ).all()
+    updates = []
+    for line_id, text, current in rows:
+        terms = [c for c in candidate_terms(text or "") if c in index]
+        if current in {index[t] for t in terms}:
+            continue
+        updates.append({"id": line_id, "ingredient_id": index[terms[0]] if terms else None})
+    for i in range(0, len(updates), 5000):
+        session.execute(update(RecipeIngredient), updates[i : i + 5000])
+    changed = {u["id"] for u in updates}
+    for obj in list(session.identity_map.values()):
+        if isinstance(obj, RecipeIngredient) and obj.id in changed:
+            session.expire(obj, ["ingredient_id", "ingredient"])
+    session.flush()
+    return len(updates)

@@ -96,9 +96,12 @@ SOURCE_UNIT_NAMES = {
     "fl oz": "fl_oz", "oz": "oz", "lb": "lb",
 }
 # SR Legacy portions have measure_unit 'undetermined'; the unit is the first word(s) of the modifier,
-# e.g. "cup, chopped", "tbsp", "oz". Only these exact leading tokens are accepted.
-MODIFIER_UNIT_PATTERN = re.compile(r"^(cups?|tbsp|tsp|fl oz|oz|lb)\b(?!-)", re.IGNORECASE)
-MODIFIER_UNIT_CODES = {"cup": "cup", "cups": "cup", "tbsp": "tbsp", "tsp": "tsp", "fl oz": "fl_oz", "oz": "oz", "lb": "lb"}
+# e.g. "cup, chopped", "tbsp", "tablespoon", "oz". Only these exact leading tokens are accepted.
+MODIFIER_UNIT_PATTERN = re.compile(r"^(cups?|tablespoons?|teaspoons?|tbsp|tsp|fl oz|oz|lb)\b(?!-)", re.IGNORECASE)
+MODIFIER_UNIT_CODES = {
+    "cup": "cup", "cups": "cup", "tablespoon": "tbsp", "tablespoons": "tbsp", "teaspoon": "tsp", "teaspoons": "tsp",
+    "tbsp": "tbsp", "tsp": "tsp", "fl oz": "fl_oz", "oz": "oz", "lb": "lb",
+}
 
 
 @dataclass

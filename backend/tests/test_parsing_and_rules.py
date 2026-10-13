@@ -25,6 +25,10 @@ from tests.fdc_fixture import build_fdc_zip
         ("4 cloves Garlic", "4", None, "clove", "Garlic", None, "parsed"),
         ("Salt to taste", None, None, "to_taste", "Salt", "to taste", "parsed"),  # no dash
         ("1/0 cup Rice", None, None, "cup", "Rice", None, "partial"),  # zero denominator: no crash, no guess
+        ("1 / 2 Cup Rice", "0.5", None, "cup", "Rice", None, "parsed"),  # spaced fraction (was read as 1)
+        ("1 1 / 2 cups Milk", "1.5", None, "cup", "Milk", None, "parsed"),
+        ("3 / 4 teaspoon Salt", "0.75", None, "tsp", "Salt", None, "parsed"),
+        ("1 / 2 - 1 teaspoon Sugar", "0.5", "1", "tsp", "Sugar", None, "parsed"),  # a range of spaced fractions
     ],
 )
 def test_ingredient_line_parsing(text, quantity, quantity_max, unit, name, preparation, status) -> None:  # type: ignore[no-untyped-def]
@@ -43,6 +47,23 @@ def test_non_latin_lines_are_kept_unparsed() -> None:
 def test_optional_marker() -> None:
     p = parse_ingredient_line("Coriander leaves - optional")
     assert p.is_optional and p.preparation is None
+
+
+@pytest.mark.parametrize(
+    ("text", "name", "preparation"),
+    [
+        ("10 Cashew nuts (Optional) - chopped", "Cashew nuts", "chopped"),
+        ("Raisins - (optional)", "Raisins", None),
+        ("Saffron strands - a pinch (optional), soaked", "Saffron strands", "a pinch, soaked"),
+    ],
+)
+def test_parenthetical_optional_marker(text, name, preparation) -> None:  # type: ignore[no-untyped-def]
+    p = parse_ingredient_line(text)
+    assert p.is_optional and (p.name, p.preparation) == (name, preparation)
+
+
+def test_optional_word_inside_a_name_is_not_a_marker() -> None:
+    assert not parse_ingredient_line("1 cup Optional Mix").is_optional  # only "optional" on its own counts
 
 
 def test_grams_only_for_exact_mass_units() -> None:
@@ -84,6 +105,9 @@ def test_sugars_rule_depends_on_source() -> None:
         ("undetermined", "cup, chopped", ("cup", "modifier_prefix")),
         ("undetermined", "fl oz", ("fl_oz", "modifier_prefix")),
         ("undetermined", "oz, boneless", ("oz", "modifier_prefix")),
+        ("undetermined", "tablespoon", ("tbsp", "modifier_prefix")),  # SR spells some portions out
+        ("undetermined", "teaspoons, ground", ("tsp", "modifier_prefix")),
+        ("undetermined", "tablespoons-worth", None),
         ("undetermined", "serving", None),
         ("undetermined", "cup-sized piece", None),
         ("medium", None, None),

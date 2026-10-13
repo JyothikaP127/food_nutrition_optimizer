@@ -106,10 +106,14 @@ database (no custom domain yet; the owner creates the cloud resources); water an
 Vitest + Testing Library for frontend tests (Playwright optional); the transcript is exported at the end of the project.
 - **C1** ✅ (awaiting review): Phase 3 fixes (optional-line qualification, fail-safe `ENVIRONMENT`, Render override
   refusal, bounded diet filters, recipe-view reset) and the pantry-staples rule
-- **C2** ✅ (awaiting review): Vitest + Testing Library (42 tests), frontend review fixes (ingredient autocomplete,
+- **C2** ✅ committed `ea36cfd`: Vitest + Testing Library (42 tests), frontend review fixes (ingredient autocomplete,
   page numbers in the URL, focus after search, readable single-paragraph instructions, h1 on the not-found page,
   `useApi` stale-response fix). Backend lint (Ruff) moved to C4.
-- **C3** ⏳ Matching/parsing/catalogue/nutrition quality (catalogue v3, count units where USDA publishes weights, golden tests)
+- **C3** ✅: repeatable coverage measurement (`app.evaluation`); catalogue v3, reviewed by the owner (77 verified,
+  7 still proposed, 42 unresolved; garlic → SR with "1 clove = 3 g"; Kashmiri chilli no longer cayenne); parser fixes
+  (spaced fractions, "(optional)"); calculator: published clove/sprig weights, density-checked volume scaling,
+  SR "tablespoon" portions, exact portion ratios; 16 golden nutrition tests on real USDA records.
+  Linking 70.4% → 80.5%; recipes with complete energy still 0.
 - **C4** ⏳ Production preparation (Render config, deployment runbook, CORS, security headers, rate limiting)
 - **C5** ⏳ Accounts, persistent favorites and meal plans
 - **C6** ⏳ Recipe sources: document the Archana's Kitchen permission and review publication status; Wikibooks importer
@@ -117,7 +121,8 @@ Vitest + Testing Library for frontend tests (Playwright optional); the transcrip
 
 ### Phase 4: Nutrition information (remaining) ⏳
 - Nutrition-based filters (e.g. high-protein, calorie range) once totals are complete enough to filter on
-- Owner review of catalogue mappings; defensible sources for the unresolved Indian staples
+- Owner review of catalogue mappings (C3 proposals: `docs/CATALOG_REVIEW.md`); defensible sources for the unresolved
+  Indian staples (dals, curry leaves, paneer, jaggery…), which block complete recipe totals
 
 ### Phase 5: User accounts ⏳
 - Registration/login (hashed passwords, JWT or secure session cookies)

@@ -132,7 +132,7 @@ data_source ──< data_source_release (version, file, size, sha256)
 | `GET /api/recipes/search?ingredient=...&cuisine=&course=&diet=&max_minutes=&limit=&offset=` | Ranked matches with matched/missing ingredients, unrecognised lines, coverage, and `public_recipe_count` |
 | `GET /api/recipes/filters` | Cuisines, courses and diet tags that occur among **visible** recipes (no invented metadata) |
 | `GET /api/recipes/{slug}` | Details, ingredient lines as written, steps, source attribution and licence |
-| `GET /api/recipes/{slug}/nutrition?servings=` | Calories, protein, carbohydrates, fat, fibre with status/coverage/estimated flags and a per-line breakdown |
+| `GET /api/recipes/{slug}/nutrition?servings=` | Calories, protein, carbohydrates, fat, fibre with status/coverage/estimated flags and a per-line breakdown (grams, method and its USDA basis) |
 | `GET /api/foods/search?q=`, `GET /api/foods/{id}/nutrition?grams=` | USDA foods for the Nutrition Explorer (approved sources only) |
 
 - **Visibility:** every recipe query goes through `app/recipes/visibility.py`. A recipe that isn't visible returns 404
@@ -150,11 +150,15 @@ data_source ──< data_source_release (version, file, size, sha256)
   qualifies a recipe. Nutrition is unaffected: staple lines are calculated like any other line.
 - **Input bounds:** at most 20 ingredients (80 characters each) and at most 10 diet filters (40 characters each) per
   search; violations return 422.
-- **Nutrition** (`app/nutrition/calculator.py`): grams come only from a mass unit (exact) or a USDA portion weight for
-  the line's *verified* food and the same unit (estimated; skipped if that food's portions disagree). Ranges, counts,
-  "to taste", and unlinked or unverified ingredients leave a nutrient **unknown, never 0**. The exception is a verified
-  food whose value is exactly 0. Results are `complete`, `partial` (with coverage) or `unavailable`, flagged
-  `estimated` when household measures were used. Negative carbohydrate-by-difference is treated as 0 in calculations.
+- **Nutrition** (`app/nutrition/calculator.py`, full method in `docs/NUTRITION_METHOD.md`): grams come only from a
+  mass unit (exact), a USDA portion weight for the line's *verified* food and the same unit (cup/tbsp/tsp/fl oz, or a
+  clove/sprig whose USDA portion is exactly that word), or another volume unit scaled from that food's volume portions
+  when they all agree within 1% (both estimated; skipped if the portions disagree). Ranges, unsized counts, "to taste",
+  and unlinked or unverified ingredients leave a nutrient **unknown, never 0**. The exception is a verified food whose
+  value is exactly 0. Results are `complete`, `partial` (with coverage) or `unavailable`, flagged `estimated` when
+  household measures were used; each line reports the `basis` of its grams. Negative carbohydrate-by-difference is
+  treated as 0 in calculations. Hand-checked golden tests on real USDA records pin the rules down
+  (`tests/test_golden_nutrition.py`).
 
 ## Configuration
 
@@ -225,3 +229,5 @@ Planned artefacts: `backend/Dockerfile`, `frontend/Dockerfile` (multi-stage: Nod
 | D27 | Favorites and meal plans stay client-side until user accounts exist (scheduled for checkpoint C5) | No user/auth tables yet; persisting without accounts would need a redesign |
 | D28 | `ENVIRONMENT` defaults to `production`; the unapproved-source override is refused on Render | A deployment that forgets its configuration must fail safe, never expose unapproved recipes |
 | D29 | Pantry staples (water, salt) are a configurable search-only rule | Common recipe lines shouldn't count as missing; nutrition must stay unchanged |
+| D30 | (C3, refines D17) A volume unit without its own USDA portion is scaled from the food's published volume portions only if they imply the same density within 1%; clove/sprig counts use a USDA portion with exactly that word. Grams from these are computed, not stored | Still only published weights for the same food; disagreement (e.g. ground vs whole, chopped vs sliced) means no value |
+| D31 | (C3) Catalogue mappings found by the assistant are loaded as `proposed` and need the owner's approval before they become `verified` | Nutrition must rest on reviewed matches; proposals can still be measured with `python -m app.evaluation --include-proposed` |

@@ -141,7 +141,8 @@ def recipe_nutrition(
         ],
         lines=[
             NutritionLine(position=ln.position, text=ln.original_text, grams=_round(ln.grams, 1),
-                          grams_method=ln.grams_method, food=ln.food_description, status=ln.reason)  # type: ignore[arg-type]
+                          grams_method=ln.grams_method, basis=ln.basis, food=ln.food_description,  # type: ignore[arg-type]
+                          status=ln.reason)
             for ln in result.lines
         ],
         sources=result.sources,

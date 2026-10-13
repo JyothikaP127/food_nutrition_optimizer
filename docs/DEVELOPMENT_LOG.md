@@ -503,3 +503,78 @@ Nothing implemented yet: no schema, no imports, no cloud resources.
 ### Validation (all run)
 - Frontend: **42 passed** (8 files); `tsc` exit 0; oxlint exit 0; build OK.
 - Backend: **111 passed** against `food_intelligence_test`. Alembic: `0002 (head)`, no drift (no migration or import run).
+
+---
+
+## Session 12: 2026-10-13: C2 committed; checkpoint C3 (ingredient and nutrition quality)
+
+### Commit
+- C2 staged as exactly the 26 approved paths (list matched the working tree; staged-diff secret scan clean; useApi fix,
+  focus behaviour, autocomplete, URL pagination, heading levels and all 8 test files confirmed in the staged diff).
+  Committed as **`ea36cfd`** with the owner's exact message, pushed normally (`3a09e46..ea36cfd`). `main` = `origin/main`.
+  `.vscode/settings.json` stays unstaged.
+
+### Baseline (before any C3 change)
+- New read-only command `python -m app.evaluation`: fixed sample of 500 recipes (seed 20261013), refuses non-local
+  targets, prints aggregates only. Baseline: 53,873 / 76,487 named lines linked (70.4%); sampled energy partial 425,
+  unavailable 75, **complete 0**. Line outcomes: unrecognised 2,220, unit not convertible 1,286, ok 1,063, no verified
+  food 985, to taste 353.
+
+### Changes
+- **Parser:** "1 / 2 cup" (115 lines) was read as quantity **1**; now ½. "(Optional)" in parentheses (296 lines) recognised.
+- **Calculator:**
+  - clove/sprig counts use a USDA portion named exactly "clove(s)"/"sprig(s)"
+  - volume units without their own portion are scaled from the food's volume portions, only when those agree within 1%
+  - SR portions spelled "tablespoon"/"teaspoon" are recognised, using the importer's rule, which was extended too
+  - each line reports the `basis` of its grams
+  - `mapping_statuses` lets only the evaluation command count proposed mappings
+- **Bugs found and fixed:**
+  - the golden tests showed portion weights were rounded to 4 decimals before use (2 coriander sprigs = 4.4444 g, not 40/9 g)
+  - the API schema allowed only `mass_unit|fdc_portion`, so a scaled line would have failed response validation (500).
+    Fixed in the schema, the frontend type and the "(estimated)" label; API and frontend tests added; checked live on
+    a real local recipe (HTTP 200, "scaled to tsp … from USDA portion: 1 cup = 244 g")
+- **Catalogue v3** (124 ingredients, 433 aliases): 68 verified (unchanged), **17 proposed** (16 new ingredients + garlic
+  Foundation → SR for "1 clove = 3 g"), 19 new unresolved. The loader stores proposals as `proposed`, withdraws dropped
+  ones and never revives someone else's rejection. Evidence and questions: `docs/CATALOG_REVIEW.md`.
+  - Some rationale figures were first written from memory: maize flour, chicken skin fat, instant oats.
+    They were checked against FDC and replaced with exact values and ids.
+  - A fresh-cream fat figure that could not be verified was removed.
+- **Golden tests:** 16 tests, 14 hand-checked recipes, on 12 real SR records transcribed in the test.
+  `python -m tests.verify_golden_records`: all 12 match the local import.
+
+### Local data operations (all local `food_intelligence`; no migration)
+- Catalogue v3 loaded (re-run: identical). The Mendeley import was re-run once on the pinned file to apply the parser
+  fixes (72,094 parsed / 4,393 partial / 7,113 unparsed), then re-linked: **61,098** lines linked.
+  Still `pending_review`, **0** public recipes. DB at `0002`.
+
+### After (same method)
+- Linked 79.9%. Sampled energy: verified only, partial 432 / unavailable 68 / **complete 0**; if all proposals
+  were approved, 440 / 60 / 0. Lines with grams: 1,063 → 1,353 (1,612 if approved). Line-level energy coverage
+  (new metric): 28.1% (32.4% if approved).
+- No recipe became complete: almost every recipe still has an unsized count, an unresolved staple or "to taste".
+
+### Validation
+- See the C3 report; all checks were run after the last code change.
+
+### C3 review and final decisions (2026-10-14)
+- **Owner's rules:**
+  - activate only defensible matches; keep corn flour and cornstarch separate
+  - replace garlic only after verification
+  - "whole egg" only if the target is whole egg; "caster sugar" only if defensible
+  - remove "kashmiri chilli powder" from cayenne
+- **Applied:**
+  - **10 activated:** bell peppers ×3, vanilla extract, baking soda, dried oregano, saffron, parsley, cornstarch, and
+    garlic → SR 169230. Garlic was checked in the pinned SR archive: "Garlic, raw", Vegetables, "1 clove = 3 g" /
+    "3 cloves = 9 g", water 58.6 vs Foundation 63.1 g, so both are raw.
+  - **7 kept proposed:** olive oil (grade), mushrooms (raw not stated), poppy seeds (colour), basil (tulsi?),
+    sweet corn (frozen/boiled?), pistachios (salted?), broccoli (two records).
+  - "whole egg" was added. Caster sugar is its own unresolved entry: no published caster-sugar volume weights.
+    Kashmiri chilli powder is now its own unresolved entry.
+- **Loader:** removes aliases the catalogue no longer lists, and doesn't count an approved proposal as "withdrawn".
+  New `link_ingredients --refresh` (`refresh_stale_links`) re-points links an alias removal leaves unsupported.
+- **Local data:**
+  - catalogue reloaded twice; the second run made no changes
+  - refresh: 0 links changed; 493 newly linked
+  - no import or migration; 0 public recipes
+- **Final metrics** (same method): 80.5% linked, 1,518 sampled lines with grams, line-level energy coverage 30.9%,
+  recipes with complete energy still **0**.

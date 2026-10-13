@@ -3,7 +3,10 @@
 Principles:
   * The original text is always kept by the caller; parsing only adds structure.
   * Nothing is guessed. Ambiguous quantities (e.g. "2-1 / 2 cups", a garbled machine translation),
-    unknown units and non-Latin-script lines are left unparsed or partially parsed.
+    unknown units and non-Latin-script lines are left unparsed or partially parsed. A fraction written with
+    spaces ("1 / 2 cup") is an unambiguous 1/2 and is read as such.
+  * "Optional" is recognised as the whole preparation ("Cashews - optional") or as a parenthetical anywhere
+    ("Cashews (optional) - chopped"); the parenthetical is removed from the name.
   * Grams are derived here only for mass units, using exact factors. Volume and count units need a
     verified food and a published portion weight, which happens later (Phase 4).
 """
@@ -45,9 +48,10 @@ TO_TASTE_PHRASES = {"to taste", "as per taste", "as required", "as needed", "as 
 OPTIONAL_PHRASES = {"optional"}
 
 _UNICODE_FRACTIONS = {"½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅛": "1/8"}
-_NUMBER = r"(?:\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?)"
+_NUMBER = r"(?:\d+\s+\d+\s*/\s*\d+|\d+\s*/\s*\d+|\d+(?:\.\d+)?)"
 _QUANTITY_RE = re.compile(rf"^\s*(?P<q1>{_NUMBER})(?:\s*(?:-|to|–)\s*(?P<q2>{_NUMBER}))?(?=\s|$)")
 _LEADING_NUMBER_JUNK_RE = re.compile(r"^[\d\s/.\-–]+")
+_OPTIONAL_PAREN_RE = re.compile(r"\s*\(\s*optional\s*\)", re.IGNORECASE)
 _NON_LATIN_LETTER_RE = re.compile(r"[ऀ-෿]")  # Devanagari and other Indic scripts
 
 
@@ -72,7 +76,8 @@ class ParsedIngredient:
 
 
 def _to_decimal(text: str) -> Decimal | None:
-    """Exact value of "1", "0.5", "1/2" or "1 1/2"; None if unreadable (e.g. a zero denominator)."""
+    """Exact value of "1", "0.5", "1/2", "1 / 2" or "1 1/2"; None if unreadable (e.g. a zero denominator)."""
+    text = re.sub(r"\s*/\s*", "/", text)
     try:
         total = sum((Fraction(part) for part in text.split()), Fraction(0))
     except (ValueError, ZeroDivisionError):
@@ -142,6 +147,10 @@ def parse_ingredient_line(text: str) -> ParsedIngredient:
     preparation = preparation.strip() or None
     is_optional = False
     to_taste = False
+    if _OPTIONAL_PAREN_RE.search(main):
+        is_optional, main = True, _OPTIONAL_PAREN_RE.sub("", main).strip()
+    if preparation and _OPTIONAL_PAREN_RE.search(preparation):
+        is_optional, preparation = True, _OPTIONAL_PAREN_RE.sub("", preparation).strip(" ,") or None
     if preparation is None and _TRAILING_TO_TASTE_RE.search(main):  # "Salt to taste" without a dash
         preparation = _TRAILING_TO_TASTE_RE.search(main).group(1)
         main = _TRAILING_TO_TASTE_RE.sub("", main)

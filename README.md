@@ -108,6 +108,7 @@ cd ..
    cd backend
    .\.venv\Scripts\python -m app.importers.mendeley_recipes   # ~150 s; refuses non-local or production targets
    .\.venv\Scripts\python -m app.importers.link_ingredients   # links recipe lines to catalogue ingredients (exact matches)
+   .\.venv\Scripts\python -m app.evaluation                  # read-only coverage report (see docs/NUTRITION_METHOD.md)
    cd ..
    ```
    To browse these recipes locally, set `ALLOW_UNAPPROVED_RECIPE_SOURCES=true` in `backend\.env` (development only;
@@ -186,6 +187,7 @@ npm run dev
 cd backend
 .\.venv\Scripts\python -m pytest -v
 .\.venv\Scripts\python -m alembic check      # models and migrations in sync
+.\.venv\Scripts\python -m tests.verify_golden_records   # golden-test USDA records match the local import (read-only)
 cd ..
 
 # Frontend unit/component tests (Vitest + Testing Library, mocked API), type-check + build, lint

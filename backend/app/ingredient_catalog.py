@@ -1,6 +1,8 @@
 """Curated catalogue of common Indian / South Indian ingredients, their aliases and USDA FDC mappings.
 
-Version: indian-ingredients-v2 (v1 prepared 2026-10-13; v2 adds water, honey, salted butter and common recipe
+Version: indian-ingredients-v3 (v3, checkpoint C3, reviewed 2026-10-14: adds high-frequency recipe ingredients;
+defensible matches verified, the rest kept PROPOSED or unresolved; see docs/CATALOG_REVIEW.md. v1 prepared 2026-10-13; v2 adds water, honey,
+salted butter and common recipe
 spellings found while linking recipes; prepared by searching the imported FDC data; to be reviewed by the project owner). Loaded with `python -m app.importers.ingredients`.
 
 A mapping is included only when the FDC description identifies the SAME food in the SAME state
@@ -9,6 +11,11 @@ checked at load time, so a wrong id can never load silently. When both datasets 
 candidate reporting all five core nutrients (energy, protein, fat, carbohydrate, fiber) is used,
 preferring Foundation Foods when both are complete.
 
+`proposed` holds a candidate FDC food awaiting the project owner's review. It is loaded with status 'proposed',
+which nutrition never uses (only the local evaluation command can include it, to estimate its effect). Approving it
+means moving it to `fdc` in a new catalogue version; a proposal on an entry that already has `fdc` would REPLACE
+that verified mapping once approved.
+
 Entries with `fdc=None` are deliberately UNRESOLVED: they exist (with aliases) so recipes can be matched
 to them later, but they contribute no nutrition until a defensible source is found.
 Aliases are regional names (Hindi, Tamil, Kannada, Telugu, Malayalam) in Latin script, lower case.
@@ -16,7 +23,7 @@ Aliases are regional names (Hindi, Tamil, Kannada, Telugu, Malayalam) in Latin s
 
 from dataclasses import dataclass
 
-CATALOG_VERSION = "indian-ingredients-v2"
+CATALOG_VERSION = "indian-ingredients-v3"
 CATALOG_FAMILY = "indian-ingredients-"  # every version of this catalogue; newer versions supersede older mappings
 
 SR = "usda_fdc_sr_legacy"
@@ -36,10 +43,11 @@ class CatalogEntry:
     aliases: tuple[str, ...]
     fdc: FdcRef | None
     rationale: str
+    proposed: FdcRef | None = None  # awaiting the owner's review; never used for nutrition
 
 
-def _e(name: str, aliases: tuple[str, ...], fdc: FdcRef | None, rationale: str) -> CatalogEntry:
-    return CatalogEntry(name, aliases, fdc, rationale)
+def _e(name: str, aliases: tuple[str, ...], fdc: FdcRef | None, rationale: str, proposed: FdcRef | None = None) -> CatalogEntry:
+    return CatalogEntry(name, aliases, fdc, rationale, proposed)
 
 
 CATALOG: tuple[CatalogEntry, ...] = (
@@ -95,7 +103,10 @@ CATALOG: tuple[CatalogEntry, ...] = (
     _e("potato", ("potatoes", "aloo", "urulaikilangu", "aloogadde", "bangaladumpa"),
        FdcRef(SR, "170026", "Potatoes, flesh and skin, raw"), "Raw potato."),
     _e("garlic", ("lehsun", "lahsun", "poondu", "bellulli", "vellulli", "veluthulli"),
-       FdcRef(FOUNDATION, "1104647", "Garlic, raw"), "Raw garlic; Foundation complete."),
+       FdcRef(SR, "169230", "Garlic, raw"),
+       "Raw garlic. C3 review (2026-10-14): replaced Foundation 1104647 because only SR 169230 publishes a clove weight. "
+       "Checked in the pinned SR archive: 'Garlic, raw', category Vegetables, portions '1 clove = 3 g' and "
+       "'3 cloves = 9 g' (consistent). Both records are raw fresh garlic (water 58.6 vs 63.1 g/100 g)."),
     _e("ginger", ("fresh ginger", "adrak", "inji", "shunti", "allam"),
        FdcRef(SR, "169231", "Ginger root, raw"), "Fresh ginger root."),
     _e("green chilli", ("green chillies", "green chili", "hari mirch", "pachai milagai", "hasi menasinakai", "pachi mirapakaya"),
@@ -142,6 +153,11 @@ CATALOG: tuple[CatalogEntry, ...] = (
     _e("tamarind", ("imli", "puli", "hunase", "chintapandu", "tamarind pulp"),
        FdcRef(SR, "167763", "Tamarinds, raw"), "Tamarind pulp (edible portion)."),
     _e("sugar", ("white sugar", "cheeni", "sakkarai"), FdcRef(SR, "169655", "Sugars, granulated"), "Granulated white sugar."),
+    _e("caster sugar", ("castor sugar", "superfine sugar"), None,
+       "Same composition as granulated sugar, but finer crystals pack differently and FDC publishes no caster-sugar "
+       "volume weights; an alias of 'sugar' would silently apply granulated cup/tsp weights."),
+    _e("kashmiri red chilli powder", ("kashmiri chilli powder", "kashmiri mirch powder"), None,
+       "A milder Capsicum annuum cultivar; FDC has no item for it and cayenne is a different cultivar (C3 review)."),
     _e("jaggery", ("gur", "vellam", "bella", "bellam", "sharkara"), None, "No FDC food for jaggery."),
     _e("salt", ("namak", "uppu", "table salt"), FdcRef(SR, "173468", "Salt, table"), "Table salt."),
     _e("water", ("drinking water", "tap water", "paani", "thanni", "neeru"),
@@ -180,7 +196,7 @@ CATALOG: tuple[CatalogEntry, ...] = (
        FdcRef(SR, "170923", "Spices, cumin seed"), "Cumin seed."),
     _e("mustard seeds", ("rai", "sarson", "kadugu", "sasive", "avalu"), None,
        "Indian brown/black mustard (Brassica juncea/nigra); the FDC item is ground mustard seed of unstated species."),
-    _e("red chilli powder", ("chilli powder", "lal mirch powder", "milagai thool", "khara pudi", "kashmiri chilli powder"),
+    _e("red chilli powder", ("chilli powder", "lal mirch powder", "milagai thool", "khara pudi"),
        FdcRef(SR, "170932", "Spices, pepper, red or cayenne"),
        "Ground dried red chilli. NOT FDC 'Spices, chili powder', which is a US blend with cumin and garlic."),
     _e("coriander powder", ("coriander seeds", "dhania powder", "dhania seeds", "malli", "malli thool", "kothambari beeja"),
@@ -207,6 +223,92 @@ CATALOG: tuple[CatalogEntry, ...] = (
     _e("peanuts", ("groundnuts", "moongphali", "verkadalai", "kadalekai", "palli", "nilakadala"),
        FdcRef(SR, "172430", "Peanuts, all types, raw"), "Raw peanuts."),
     _e("almonds", ("badam",), FdcRef(FOUNDATION, "2346393", "Nuts, almonds, whole, raw"), "Raw whole almonds; Foundation complete."),
-    _e("egg", ("eggs", "whole eggs", "anda", "muttai", "motte", "guddu", "mutta"), FdcRef(SR, "171287", "Egg, whole, raw, fresh"),
-       "Whole raw hen's egg."),
+    _e("egg", ("eggs", "whole eggs", "whole egg", "anda", "muttai", "motte", "guddu", "mutta"), FdcRef(SR, "171287", "Egg, whole, raw, fresh"),
+       "Whole raw hen's egg. 'whole egg' added in C3: the FDC item is explicitly the whole egg."),
+    # --- v3 (checkpoint C3): frequent recipe ingredients. Remaining PROPOSED mappings await a decision. ---------
+    _e("olive oil", ("extra virgin olive oil", "virgin olive oil", "pure olive oil"), None,
+       "Olive oil of any grade is ~100% fat. The Foundation 'Oil, olive, extra virgin' (748608) reports none of the "
+       "core nutrients, so the SR item covering olive oil generally is proposed.",
+       proposed=FdcRef(SR, "171413", "Oil, olive, salad or cooking")),
+    _e("green bell pepper", ("green bell peppers", "green capsicum", "green capsicums"), FdcRef(SR, "170427", "Peppers, sweet, green, raw"),
+       "Same vegetable (Capsicum annuum, sweet, green), raw. Approved in the C3 review (2026-10-14): Same species "
+       "(Capsicum annuum, sweet), part (fruit) and state (raw)."),
+    _e("red bell pepper", ("red bell peppers", "red capsicum", "red capsicums"), FdcRef(SR, "170108", "Peppers, sweet, red, raw"),
+       "Same vegetable (sweet pepper, red), raw. Approved in the C3 review (2026-10-14): Same species (Capsicum "
+       "annuum, sweet), part (fruit) and state (raw)."),
+    _e("yellow bell pepper", ("yellow bell peppers", "yellow capsicum", "yellow capsicums"), FdcRef(SR, "169383", "Peppers, sweet, yellow, raw"),
+       "Same vegetable (sweet pepper, yellow), raw. Approved in the C3 review (2026-10-14): Same species (Capsicum "
+       "annuum, sweet), part (fruit) and state (raw)."),
+    _e("capsicum", ("capsicums", "bell pepper", "bell peppers", "shimla mirch"), None,
+       "Colour not stated; green and red sweet peppers differ (e.g. 4.6 vs 6.0 g carbohydrate per 100 g)."),
+    _e("vanilla extract", (), FdcRef(SR, "173471", "Vanilla extract"),
+       "Pure vanilla extract (its energy includes the alcohol). 'Vanilla essence' is not an alias: in India it is "
+       "usually imitation. Approved in the C3 review (2026-10-14): Same product (pure vanilla extract)."),
+    _e("baking soda", ("cooking soda", "soda bicarbonate", "bicarbonate of soda", "sodium bicarbonate", "meetha soda"), FdcRef(SR, "175040", "Leavening agents, baking soda"),
+       "Sodium bicarbonate; a single compound, no variants. Approved in the C3 review (2026-10-14): Same single "
+       "compound (sodium bicarbonate)."),
+    _e("baking powder", (), None,
+       "Formulation not stated; FDC variants differ (27.7 vs 24.1 g carbohydrate per 100 g)."),
+    _e("dried oregano", ("dried oregano leaves",), FdcRef(SR, "171328", "Spices, oregano, dried"),
+       "Dried oregano leaves. Approved in the C3 review (2026-10-14): Same plant part and state (dried leaves); the "
+       "FDC portions cover leaves and ground."),
+    _e("button mushrooms", ("white button mushrooms", "white mushrooms"), None,
+       "Agaricus bisporus, raw; the Foundation item reports all core nutrients (it has no portions, so only "
+       "gram quantities convert).", proposed=FdcRef(FOUNDATION, "1999629", "Mushrooms, white button")),
+    _e("saffron", ("saffron strands", "kesar", "kungumapoo", "kumkumapuvvu"), FdcRef(SR, "170934", "Spices, saffron"),
+       "Dried saffron stigmas. Approved in the C3 review (2026-10-14): Same product (dried stigmas of Crocus sativus)."),
+    _e("poppy seeds", ("khus khus", "khus khus seeds", "khas khas", "gasagase", "kasakasa"), None,
+       "Papaver somniferum seed. Indian khus khus is the white seed; FDC doesn't state the colour (review).",
+       proposed=FdcRef(SR, "171330", "Spices, poppy seed")),
+    _e("parsley", ("parsley leaves", "fresh parsley"),
+       FdcRef(SR, "170416", "Parsley, fresh"),
+       "Fresh parsley. Approved in the C3 review (2026-10-14): Same plant (Petroselinum crispum), part (leaves) and "
+       "state (fresh)."),
+    _e("basil leaves", ("basil", "fresh basil", "sweet basil", "fresh basil leaves"), None,
+       "Sweet basil (Ocimum basilicum), fresh. Not tulsi (holy basil), which is not an alias.",
+       proposed=FdcRef(SR, "172232", "Basil, fresh")),
+    _e("sweet corn", ("sweet corn kernels", "corn kernels", "american sweet corn"), None,
+       "Yellow sweet corn kernels, raw (frozen kernels are the same food before cooking; review).",
+       proposed=FdcRef(SR, "169998", "Corn, sweet, yellow, raw")),
+    _e("pistachios", ("pistachio", "pistachio nuts", "pista"), None,
+       "Raw pistachios; Foundation item complete. Salted/roasted pistachios would differ (review).",
+       proposed=FdcRef(FOUNDATION, "2515379", "Nuts, pistachio nuts, raw")),
+    _e("broccoli", ("broccoli florets",), None,
+       "Raw broccoli. FDC Foundation has two 'Broccoli, raw' records (321900, 747447) within 1 kcal of each other; "
+       "the newer one is proposed.", proposed=FdcRef(FOUNDATION, "747447", "Broccoli, raw")),
+    _e("cornstarch", ("corn starch",),
+       FdcRef(SR, "169698", "Cornstarch"),
+       "Maize starch. Approved in the C3 review (2026-10-14): Same product (maize starch). Not an alias of 'corn "
+       "flour', which stays unresolved."),
+    _e("corn flour", ("cornflour",), None,
+       "Ambiguous: in Indian and British usage 'corn flour' means cornstarch, in US usage maize flour "
+       "(makki ka atta); the two differ completely (SR 169698 vs 170290: 91.3 vs 76.9 g carbohydrate, 0.3 vs 6.9 g "
+       "protein per 100 g)."),
+    _e("ajwain", ("carom seeds", "ajwain seeds", "omam", "oma", "vamu"), None, "No FDC food for ajwain (Trachyspermum ammi)."),
+    _e("sesame seeds", ("til", "til seeds", "white sesame seeds", "ellu", "nuvvulu", "sesame"), None,
+       "Hulled or whole not stated; FDC whole vs decorticated differ a lot (fat 49.7 vs 61.2 g, carbohydrate "
+       "23.5 vs 11.7 g per 100 g)."),
+    _e("fresh cream", ("cream",), None,
+       "Fat content not stated and varies by product; FDC creams differ widely: 19.1 g (light, 170857), "
+       "30.91 g (light whipping, 170858), 36.08 g (heavy, 170859) fat per 100 g."),
+    _e("soy sauce", ("soya sauce", "dark soy sauce", "light soy sauce"), None,
+       "Type not stated; FDC shoyu vs hydrolysed-protein soy sauce differ (4.9 vs 7.8 g carbohydrate per 100 g)."),
+    _e("red chilli flakes", ("chilli flakes", "chili flakes", "red pepper flakes", "crushed red chilli"), None,
+       "Variety not stated; FDC only has ground cayenne."),
+    _e("chaat masala", ("chaat masala powder",), None, "Spice blend with no standard composition."),
+    _e("amchur", ("amchur powder", "aamchur", "dry mango powder", "dried mango powder"), None, "No FDC food for dried green-mango powder."),
+    _e("kasuri methi", ("kasoori methi", "dried fenugreek leaves"), None, "FDC only has fenugreek seed, not the dried leaves."),
+    _e("raisins", ("kishmish", "dry grapes"), None,
+       "Colour not stated (Indian kishmish is usually green/golden); the FDC golden raisins item lacks core nutrients."),
+    _e("hung curd", ("hung yogurt",), None, "Strained home curd; fat depends on the milk used (see 'curd')."),
+    _e("mozzarella cheese", ("mozzarella",), None, "Whole-milk vs low-moisture not stated; FDC has both."),
+    _e("brown sugar", ("demerara sugar",), None,
+       "FDC 'Sugars, brown' is US brown sugar (white sugar + molasses); demerara is a raw cane sugar."),
+    _e("chicken", (), None, "Cut not stated."),
+    _e("chicken breast", ("chicken breasts",), None,
+       "Skin not stated (SR 171474 meat and skin: 9.25 g fat vs SR 171077 skinless: 2.62 g per 100 g)."),
+    _e("lemon", ("lemons",), None, "Whole fruit or juice not stated; the amount used is unknown."),
+    _e("instant oats", ("oats", "rolled oats", "quick cooking oats"), None,
+       "Foundation rolled oats (2346396) has no fibre value; the only plain instant-oats item (SR 171661) is "
+       "fortified."),
 )

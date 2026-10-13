@@ -83,6 +83,23 @@ describe('Recipe Details', () => {
     expect(paragraph.closest('ol')).toBeNull()
   })
 
+  it('marks portion-based and volume-scaled grams as estimated, but not exact mass', async () => {
+    mockApi({
+      '/api/recipes/*': (url) =>
+        url.pathname.endsWith('/nutrition')
+          ? recipeNutrition('a', 4, {
+              lines: [
+                { position: 1, text: '200 g Fixture flour', grams: 200, grams_method: 'mass_unit', basis: 'mass unit (exact)', food: 'Fixture food', status: 'ok' },
+                { position: 2, text: '2 tsp Fixture juice', grams: 10.2, grams_method: 'fdc_portion_scaled', basis: 'scaled', food: 'Fixture food', status: 'ok' },
+              ],
+            })
+          : recipeDetail('a'),
+    })
+    renderAt('/recipes/a')
+    expect(await screen.findByText(/Counted · 200 g · USDA/)).toBeInTheDocument()
+    expect(screen.getByText(/10\.2 g \(estimated\)/)).toBeInTheDocument()
+  })
+
   it('reports a failing nutrition request without hiding the recipe', async () => {
     mockApi({
       '/api/recipes/*': (url) => (url.pathname.endsWith('/nutrition') ? json({ detail: 'x' }, 500) : recipeDetail('a')),

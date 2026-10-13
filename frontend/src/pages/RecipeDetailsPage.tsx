@@ -207,7 +207,7 @@ function NutritionSection({
                   <span className="text-ink-800">{ln.text}</span>
                   <span className="text-ink-500">
                     {NUTRITION_LINE_LABELS[ln.status] ?? ln.status}
-                    {ln.grams !== null && ` · ${ln.grams} g${ln.grams_method === 'fdc_portion' ? ' (estimated)' : ''}`}
+                    {ln.grams !== null && ` · ${ln.grams} g${ln.grams_method === 'mass_unit' ? '' : ' (estimated)'}`}
                     {ln.food && ` · USDA: ${ln.food}`}
                   </span>
                 </li>

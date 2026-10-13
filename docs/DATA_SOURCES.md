@@ -90,7 +90,9 @@ Coverage per nutrient (number of foods that have a value):
 - **Foundation:** FDC `measure_unit` names (cup, tablespoon, teaspoon, ml, l, fl oz, oz, lb) map directly.
 - **SR Legacy:** every portion has unit "undetermined", so the unit is taken from the **start of the modifier text**
   only when it is exactly `cup(s)`, `tbsp`, `tsp`, `fl oz`, `oz` or `lb` (e.g. "cup, chopped"). Anything else
-  (e.g. "serving", "medium") gets no unit.
+  (e.g. "serving", "medium") gets no unit. Since C3, `tablespoon(s)` and `teaspoon(s)` are recognised too (101 SR
+  portions, e.g. olive oil "1 tablespoon = 13.5 g"). The calculator applies the same rule to portions imported earlier,
+  so no re-import was needed.
 - Unit factors are exact US customary/SI definitions (`app/reference_data.py`), stored as `NUMERIC(24,15)` so that
   e.g. tbsp = 14.78676478125 ml is kept exactly (tests compare the stored values with the definitions). FDC's "cup" is the US cup
   (236.59 ml). Many Indian recipes may mean a 250 ml metric cup, which is a ~5.7% difference to keep in mind in Phase 4.
@@ -124,6 +126,18 @@ in Latin script). **65 have a verified FDC mapping; 17 are deliberately unresolv
   - New aliases: e.g. "black pepper powder", "whole eggs", "garam masala powder".
   - Loaded with a rolled-back dry run first, then two identical runs. The loader now treats every
     `catalog indian-ingredients-*` version as its own, so a newer version can supersede older mappings.
+- **v3 (checkpoint C3, reviewed by the owner 2026-10-14): 126 ingredients, 437 aliases, 77 verified, 7 proposed,
+  42 unresolved.**
+  - 37 new ingredients from the most frequent unlinked recipe names. 9 are verified (bell peppers, vanilla extract,
+    baking soda, dried oregano, saffron, parsley, cornstarch); 7 keep a **proposed** match that is not used for
+    nutrition; 21 are deliberately unresolved (variant, fat content, hull state, cultivar or meaning not stated).
+  - Garlic now maps to SR 169230 "Garlic, raw", which publishes "1 clove = 3 g". This was verified in the pinned
+    archive, and the old Foundation mapping is `rejected`.
+  - "whole egg" was added to egg. "kashmiri chilli powder" was removed from cayenne and is now unresolved.
+    "caster sugar" and "corn flour" stay unresolved and separate from sugar and cornstarch.
+  - Full decisions and evidence are in [CATALOG_REVIEW.md](CATALOG_REVIEW.md). The loader now also removes aliases the
+    catalogue no longer lists, and `link_ingredients --refresh` re-points links such a removal leaves unsupported.
+- Calculation rules, unsupported quantity formats, coverage method and golden tests: [NUTRITION_METHOD.md](NUTRITION_METHOD.md).
 
 ## How production is populated
 
@@ -186,6 +200,8 @@ assumed either way.
   (mostly Hindi). Only 2,484 lines (3.0%) are in mass units with exact grams. Volume and count units need verified portions (Phase 4).
   Parser fixes on 2026-10-13: "2 Cloves (Laung)" (424 lines) is now read as the spice, not the unit "clove";
   "Salt to taste" without a dash is recognised; an unreadable fraction such as "1/0" no longer crashes an import.
+  C3 fixes: a spaced fraction "1 / 2 cup" (115 lines) was read as 1 and is now ½; "(Optional)" in parentheses
+  (296 lines) is now recognised. After C3: 72,094 parsed, 4,393 partial, 7,113 unparsed.
 
 ### Local evaluation in `food_intelligence` (Phase 3, 2026-10-13)
 - Imported into the **local** development database only, as `pending_review` (6,871 recipes, 83,600 lines; 145 s).
@@ -196,6 +212,14 @@ assumed either way.
 - Nutrition on 400 random recipes (evaluation settings): energy is **partial for 338, unavailable for 61, complete for 1**.
   Main reasons a line isn't counted: unrecognised ingredient (1,594 lines), unit not convertible to grams, e.g. counts
   like "2 onions" (977), no verified food, e.g. dals (770), "to taste" (274). The values are honest lower bounds, not totals.
+  (An ad-hoc sample; from C3 on, use the fixed, repeatable method below.)
+
+### C3 re-measurement (2026-10-13; `python -m app.evaluation`, 500 recipes, seed 20261013)
+- To apply the C3 parser fixes, the Mendeley import was re-run once on the same pinned file (checksum verified; it
+  replaces each recipe's lines and keeps `pending_review`), then lines were re-linked. Still **0** public recipes.
+- Linked named lines: **70.4% → 80.5%** (53,873 → 61,591 of 76,487), after the owner's catalogue decisions.
+- Sampled recipes with complete energy: **0 before and 0 after.** The line-level gains don't yet make whole
+  recipes complete. Full table and causes: [NUTRITION_METHOD.md](NUTRITION_METHOD.md#3-measuring-coverage-python--m-appevaluation-local-only).
 
 ### Evaluation import (`python -m app.importers.mendeley_recipes`)
 Refuses to run unless `ENVIRONMENT` is development/test **and** the database host is local. Verifies the SHA-256.

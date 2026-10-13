@@ -83,7 +83,9 @@ export function recipeNutrition(slug: string, servings: number, overrides: Parti
     recipe_servings: 4,
     servings,
     nutrients: nutrients({ energy_kcal: 180, protein_g: 4.2 }, { status: 'partial', coverage: 0.5, estimated: true }),
-    lines: [{ position: 1, text: '1 cup Rice', grams: 185, grams_method: 'fdc_portion', food: 'Rice, white, long grain, unenriched, raw', status: 'ok' }],
+    lines: [
+      { position: 1, text: '1 cup Rice', grams: 185, grams_method: 'fdc_portion', basis: 'USDA portion: 1 cup = 185 g', food: 'Rice, white, long grain, unenriched, raw', status: 'ok' },
+    ],
     sources: ['usda_fdc_foundation'],
     notes: ['Values are calculated from USDA FoodData Central for ingredients with a verified food match.'],
     ...overrides,
