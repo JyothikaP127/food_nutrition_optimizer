@@ -1,5 +1,3 @@
-import { cn } from '../lib/styles'
-
 // Decorative, hand-built SVG food illustrations. They are purely visual
 // (aria-hidden) and are used instead of stock photos, which we can't yet source reliably.
 
@@ -114,24 +112,5 @@ export function BowlIllustration({ className }: { className?: string }) {
       <path d="M30 76h140" stroke="#e2dacf" strokeWidth="4" strokeLinecap="round" />
       <path d="M58 98c12 10 26 14 42 14" stroke="#efe9e0" strokeWidth="4" strokeLinecap="round" fill="none" />
     </svg>
-  )
-}
-
-/** Colourful framed placeholder that stands in for a recipe photo. */
-export function RecipeImagePlaceholder({ className, label = 'Recipe photo' }: { className?: string; label?: string }) {
-  return (
-    <div
-      className={cn(
-        'relative flex items-center justify-center overflow-hidden bg-linear-to-br from-saffron-100 via-cream-100 to-herb-100',
-        className,
-      )}
-    >
-      <div className="absolute -top-8 -left-8 h-28 w-28 rounded-full bg-paprika-100" aria-hidden="true" />
-      <div className="absolute -right-10 -bottom-10 h-32 w-32 rounded-full bg-herb-200/70" aria-hidden="true" />
-      <BowlIllustration className="relative w-1/2 max-w-48" />
-      <span className="absolute bottom-3 left-3 rounded-full bg-white/85 px-2.5 py-1 text-xs font-semibold text-ink-600">
-        {label}
-      </span>
-    </div>
   )
 }

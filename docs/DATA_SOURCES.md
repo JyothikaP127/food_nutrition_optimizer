@@ -116,6 +116,14 @@ in Latin script). **65 have a verified FDC mapping; 17 are deliberately unresolv
   withdraw it, and the loader then marks the old mapping `rejected`.
 - Loaded into local `food_intelligence` on 2026-10-13: dry run first (rolled back), then two runs with identical
   results (82 / 327 / 65 verified).
+- **v2 (Phase 3, 2026-10-13): 89 ingredients, 349 aliases, 68 verified, 21 unresolved.**
+  - New verified mappings: water ("Beverages, water, tap, drinking"; all five core nutrients published as 0),
+    honey ("Honey") and salted butter ("Butter, salted").
+  - New unresolved entries: generic butter, generic oil, dry red chillies (FDC only has ground cayenne) and
+    ginger-garlic paste (a blend).
+  - New aliases: e.g. "black pepper powder", "whole eggs", "garam masala powder".
+  - Loaded with a rolled-back dry run first, then two identical runs. The loader now treats every
+    `catalog indian-ingredients-*` version as its own, so a newer version can supersede older mappings.
 
 ## How production is populated
 
@@ -178,6 +186,16 @@ assumed either way.
   (mostly Hindi). Only 2,484 lines (3.0%) are in mass units with exact grams. Volume and count units need verified portions (Phase 4).
   Parser fixes on 2026-10-13: "2 Cloves (Laung)" (424 lines) is now read as the spice, not the unit "clove";
   "Salt to taste" without a dash is recognised; an unreadable fraction such as "1/0" no longer crashes an import.
+
+### Local evaluation in `food_intelligence` (Phase 3, 2026-10-13)
+- Imported into the **local** development database only, as `pending_review` (6,871 recipes, 83,600 lines; 145 s).
+  Public settings show **0** recipes, and its search, detail and nutrition endpoints return 404 / empty results (verified).
+- Exact-match linking to catalogue v2: **53,873 of 76,487** named lines (70.4%) link to a catalogue ingredient.
+  The most common unlinked names are extra virgin olive oil, green bell pepper (capsicum), vanilla extract,
+  red chilli flakes, baking powder, fresh cream, ajwain, chaat masala and sesame seeds.
+- Nutrition on 400 random recipes (evaluation settings): energy is **partial for 338, unavailable for 61, complete for 1**.
+  Main reasons a line isn't counted: unrecognised ingredient (1,594 lines), unit not convertible to grams, e.g. counts
+  like "2 onions" (977), no verified food, e.g. dals (770), "to taste" (274). The values are honest lower bounds, not totals.
 
 ### Evaluation import (`python -m app.importers.mendeley_recipes`)
 Refuses to run unless `ENVIRONMENT` is development/test **and** the database host is local. Verifies the SHA-256.

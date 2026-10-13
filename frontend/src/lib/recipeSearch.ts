@@ -1,27 +1,7 @@
-// Recipe search criteria and their URL representation.
+// Recipe search criteria and their URL representation. Cuisine and diet values are not hard-coded:
+// the available options come from the API (/api/recipes/filters), which reports only what exists in the data.
 // Keeping the search in the URL makes results shareable and lets the Home page
 // hand ingredients to the Find Recipes page with a normal link.
-
-export const CUISINES = [
-  'Indian',
-  'Italian',
-  'Mexican',
-  'Chinese',
-  'Japanese',
-  'Thai',
-  'Mediterranean',
-  'Middle Eastern',
-  'American',
-] as const
-
-export const DIETS = [
-  'Vegetarian',
-  'Vegan',
-  'Gluten-free',
-  'Dairy-free',
-  'High-protein',
-  'Low-carb',
-] as const
 
 export const MAX_TIME_OPTIONS = [
   { value: '', label: 'Any time' },
@@ -32,14 +12,12 @@ export const MAX_TIME_OPTIONS = [
 ] as const
 
 export const MAX_INGREDIENTS = 20
-
-/** The only recipe id that renders until real recipes exist: a clearly labelled page layout. */
-export const LAYOUT_EXAMPLE_ID = 'example'
+const MAX_FILTER_LENGTH = 80
 
 export type RecipeSearch = {
   ingredients: string[]
   cuisine: string // '' means any cuisine
-  diets: string[]
+  diets: string[] // diet tag codes, e.g. "vegetarian"
   maxTime: string // '' means any time
 }
 
@@ -69,8 +47,8 @@ export function parseRecipeSearch(params: URLSearchParams): RecipeSearch {
   const maxTime = params.get('maxTime') ?? ''
   return {
     ingredients: addIngredients([], params.getAll('ingredient').map(normalizeIngredient).filter(Boolean)),
-    cuisine: (CUISINES as readonly string[]).includes(cuisine) ? cuisine : '',
-    diets: params.getAll('diet').filter((d) => (DIETS as readonly string[]).includes(d)),
+    cuisine: cuisine.length <= MAX_FILTER_LENGTH ? cuisine : '',
+    diets: params.getAll('diet').filter((d) => d && d.length <= MAX_FILTER_LENGTH),
     maxTime: MAX_TIME_OPTIONS.some((o) => o.value === maxTime) ? maxTime : '',
   }
 }

@@ -9,7 +9,7 @@ For every catalogue entry:
     description equals the pinned description exactly. Otherwise the whole load is aborted.
   * an unresolved entry gets no verified mapping. A verified mapping this catalogue created earlier but no
     longer lists is demoted to 'rejected', so it can't be used for nutrition.
-Mappings created by other means (other verified_by values) are never touched.
+Mappings created by other means (verified_by not starting with "catalog indian-ingredients-") are never touched.
 """
 
 import sys
@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import create_db_engine
-from app.ingredient_catalog import CATALOG, CATALOG_VERSION, CatalogEntry
+from app.ingredient_catalog import CATALOG, CATALOG_FAMILY, CATALOG_VERSION, CatalogEntry
 from app.models import DataSource, Food, Ingredient, IngredientAlias, IngredientFoodMapping
 
 
@@ -90,7 +90,7 @@ def load_catalog(session: Session, entries: tuple[CatalogEntry, ...] = CATALOG) 
             select(IngredientFoodMapping).where(
                 IngredientFoodMapping.ingredient_id == ingredient.id,
                 IngredientFoodMapping.status == "verified",
-                IngredientFoodMapping.verified_by == verified_by,
+                IngredientFoodMapping.verified_by.like(f"catalog {CATALOG_FAMILY}%"),  # any version of this catalogue
                 IngredientFoodMapping.food_id != (target_food_id or -1),
             )
         ):

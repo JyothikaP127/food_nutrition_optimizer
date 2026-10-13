@@ -22,6 +22,38 @@ def test_migration_url_falls_back_to_app_url() -> None:
     assert s.effective_migration_url == NEON_DIRECT
 
 
+def test_missing_environment_defaults_to_production(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ENVIRONMENT", raising=False)
+    assert settings().environment == "production"
+    with pytest.raises(ValidationError):
+        settings(allow_unapproved_recipe_sources=True)  # unset environment -> production -> refused
+
+
+def test_override_refused_on_render_whatever_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RENDER", "true")
+    for environment in ("development", "test", "production"):
+        with pytest.raises(ValidationError):
+            settings(environment=environment, allow_unapproved_recipe_sources=True)
+    assert settings(environment="development").allow_unapproved_recipe_sources is False  # default still loads
+    monkeypatch.delenv("RENDER")
+    assert settings(environment="development", allow_unapproved_recipe_sources=True).allow_unapproved_recipe_sources
+
+
+def test_override_errors_do_not_leak_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RENDER", "true")
+    secret_url = "postgresql+psycopg://app:VerySecret123@localhost:5432/food_intelligence"
+    with pytest.raises(ValidationError) as info:
+        settings(environment="development", allow_unapproved_recipe_sources=True, database_url=secret_url)
+    assert "VerySecret123" not in str(info.value) and "VerySecret123" not in repr(info.value)
+    assert "input_value" not in str(info.value)  # no settings values echoed at all, not even truncated
+
+
+def test_pantry_staples_parsing() -> None:
+    assert settings().pantry_staples == ["water", "salt"]
+    assert settings(pantry_staples=" Water, SALT ,, Ghee ").pantry_staples == ["water", "salt", "ghee"]
+    assert settings(pantry_staples="").pantry_staples == []
+
+
 def test_unapproved_sources_cannot_be_enabled_when_deployed() -> None:
     for environment in ("production", "staging"):
         with pytest.raises(ValidationError):

@@ -116,6 +116,37 @@ data_source ──< data_source_release (version, file, size, sha256)
   `not_configured`, `unavailable`, `not_migrated` or `outdated`. No hosts, URLs or error text are ever returned.
   Database connections use a 10-second connect timeout.
 
+### Recipe and nutrition API (Phase 3)
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/ingredients?q=` | Autocomplete over catalogue names and regional aliases; says whether verified nutrition exists |
+| `GET /api/recipes/search?ingredient=...&cuisine=&course=&diet=&max_minutes=&limit=&offset=` | Ranked matches with matched/missing ingredients, unrecognised lines, coverage, and `public_recipe_count` |
+| `GET /api/recipes/filters` | Cuisines, courses and diet tags that occur among **visible** recipes (no invented metadata) |
+| `GET /api/recipes/{slug}` | Details, ingredient lines as written, steps, source attribution and licence |
+| `GET /api/recipes/{slug}/nutrition?servings=` | Calories, protein, carbohydrates, fat, fibre with status/coverage/estimated flags and a per-line breakdown |
+| `GET /api/foods/search?q=`, `GET /api/foods/{id}/nutrition?grams=` | USDA foods for the Nutrition Explorer (approved sources only) |
+
+- **Visibility:** every recipe query goes through `app/recipes/visibility.py`. A recipe that isn't visible returns 404
+  (it isn't revealed). Filters only describe visible recipes.
+- **Linking** (`app/recipes/linking.py`, command `python -m app.importers.link_ingredients`): recipe lines get an
+  `ingredient_id` only on an exact normalised match of the catalogue name or alias (whole text, text without
+  parentheses, or a parenthetical). There's no fuzzy matching, and existing links are never changed.
+- **Ranking** (`app/recipes/matching.py`): fewest missing, then most matched, then fewest unrecognised lines, then title.
+  Every result returns its counts and coverage = matched / (matched + missing). Unrecognised lines never count as matched
+  or missing. Only **required** lines count: a recipe never qualifies through an optional line alone, and a result with
+  zero matched ingredients is never returned. Known limitation: a recipe with few recognisable lines can rank high when
+  nothing is missing; the UI shows "n ingredients couldn't be compared".
+- **Pantry staples** (`PANTRY_STAPLES`, default `water,salt`): catalogue ingredients assumed to be available. In search
+  they are never missing and don't count as matched; they're returned as `assumed_staples`, and a staple alone never
+  qualifies a recipe. Nutrition is unaffected: staple lines are calculated like any other line.
+- **Input bounds:** at most 20 ingredients (80 characters each) and at most 10 diet filters (40 characters each) per
+  search; violations return 422.
+- **Nutrition** (`app/nutrition/calculator.py`): grams come only from a mass unit (exact) or a USDA portion weight for
+  the line's *verified* food and the same unit (estimated; skipped if that food's portions disagree). Ranges, counts,
+  "to taste", and unlinked or unverified ingredients leave a nutrient **unknown, never 0**. The exception is a verified
+  food whose value is exactly 0. Results are `complete`, `partial` (with coverage) or `unavailable`, flagged
+  `estimated` when household measures were used. Negative carbohydrate-by-difference is treated as 0 in calculations.
+
 ## Configuration
 
 | Variable | Where | Purpose |
@@ -125,7 +156,9 @@ data_source ──< data_source_release (version, file, size, sha256)
 | `DATABASE_URL` | backend | App connection (secret). Neon: pooled string |
 | `MIGRATION_DATABASE_URL` | backend | Migrations and imports (secret). Neon: direct string. Optional locally |
 | `TEST_DATABASE_URL` | backend tests | Local `food_intelligence_test` only; never in production |
-| `ALLOW_UNAPPROVED_RECIPE_SOURCES` | backend | Show `pending_review` recipes for local evaluation; rejected unless `ENVIRONMENT` is development or test |
+| `ENVIRONMENT` | backend | `development`, `test`, `staging` or `production`. **Defaults to `production` if unset** (fail safe) |
+| `ALLOW_UNAPPROVED_RECIPE_SOURCES` | backend | Show `pending_review` recipes for local evaluation; rejected unless `ENVIRONMENT` is development or test, and **always rejected when `RENDER` is set** (any Render service) |
+| `PANTRY_STAPLES` | backend | Comma-separated catalogue names never counted as missing in search (default `water,salt`; empty disables) |
 | `VITE_API_BASE_URL` | frontend (build time) | API origin if not same-origin |
 | `VITE_DEV_PROXY_TARGET` | frontend (dev only) | Where the dev server proxies `/api` |
 
@@ -177,3 +210,9 @@ Planned artefacts: `backend/Dockerfile`, `frontend/Dockerfile` (multi-stage: Nod
 | D21 | USDA archive SHA-256 values pinned and checked before import; opt-out only via `--allow-unverified-checksum` (recorded as `-unverified`) | A swapped or corrupted file must never silently replace verified data |
 | D22 | Production filled only by migrations + approved importers, never from a local dump | Local databases may hold unapproved recipe data |
 | D23 | Ingredient→food mappings come from a reviewed catalogue in code (`app/ingredient_catalog.py`) with pinned FDC descriptions; uncertain ones stay unresolved | Mappings are reviewable in Git, re-loadable, and can't silently point at the wrong food |
+| D24 | Nutrition is computed on request from stored data (no cached table yet) | Always consistent with the current catalogue and mappings; cache later if needed |
+| D25 | Missing data is never zero; values are complete / partial (lower bound) / unavailable, plus an `estimated` flag | Users must not mistake partial or estimated numbers for verified totals |
+| D26 | Unpublished recipes return 404 everywhere | Rights-restricted content isn't exposed, not even its title |
+| D27 | Favorites and meal plans stay client-side until user accounts exist (scheduled for checkpoint C5) | No user/auth tables yet; persisting without accounts would need a redesign |
+| D28 | `ENVIRONMENT` defaults to `production`; the unapproved-source override is refused on Render | A deployment that forgets its configuration must fail safe, never expose unapproved recipes |
+| D29 | Pantry staples (water, salt) are a configurable search-only rule | Common recipe lines shouldn't count as missing; nutrition must stay unchanged |

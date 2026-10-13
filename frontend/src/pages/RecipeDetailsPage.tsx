@@ -1,114 +1,110 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { NutritionPanel } from '../components/NutritionPanel'
-import { RecipeImagePlaceholder } from '../components/illustrations'
 import { ServingControl } from '../components/ServingControl'
-import { ButtonLink } from '../components/ui/Button'
+import { Button, ButtonLink } from '../components/ui/Button'
 import { Chip } from '../components/ui/Chip'
 import { Container } from '../components/ui/Container'
 import { Icon, type IconName } from '../components/ui/Icon'
-import { EmptyState, PreviewNotice } from '../components/ui/States'
-import { NO_NUTRIENT_VALUES } from '../lib/nutrients'
-import { LAYOUT_EXAMPLE_ID } from '../lib/recipeSearch'
+import { EmptyState, ErrorState, PageLoader, PreviewNotice, Spinner } from '../components/ui/States'
+import { getRecipe, getRecipeNutrition, type RecipeDetail, type RecipeNutrition } from '../lib/api'
 import { cardClasses, cn } from '../lib/styles'
+import { useApi } from '../lib/useApi'
 
-const PLACEHOLDER_INGREDIENT_ROWS = 6
-const PLACEHOLDER_STEPS = 4
+const NUTRITION_LINE_LABELS: Record<string, string> = {
+  ok: 'Counted',
+  optional: 'Optional, not counted',
+  unrecognized_ingredient: 'Not in our ingredient list',
+  no_verified_food: 'No verified nutrition data',
+  no_quantity: 'No quantity given',
+  quantity_range: 'Quantity is a range',
+  unit_not_convertible: "Unit can't be converted to grams",
+  ambiguous_portion: 'USDA portion weights disagree',
+  to_taste: '"To taste", not quantified',
+}
 
 export default function RecipeDetailsPage() {
-  const { recipeId } = useParams()
+  const { recipeId = '' } = useParams()
+  const { state, reload } = useApi(`recipe:${recipeId}`, (signal) => getRecipe(recipeId, signal))
 
-  if (recipeId !== LAYOUT_EXAMPLE_ID) {
+  if (state.status === 'loading' || state.status === 'idle') return <PageLoader label="Loading recipe…" />
+  if (state.status === 'error') {
+    const notFound = state.httpStatus === 404
     return (
       <Container className="py-16">
-        <title>Recipe not found · Food Intelligence</title>
-        <EmptyState
-          icon="utensils"
-          title="Recipe not found"
-          description="We couldn't find this recipe. The recipe collection hasn't been added yet, so recipe links won't work until recipe search is connected."
-          actions={
-            <>
-              <ButtonLink to="/recipes" variant="primary">
-                Find recipes
-              </ButtonLink>
-              <ButtonLink to={`/recipes/${LAYOUT_EXAMPLE_ID}`} variant="secondary">
-                View the recipe page layout
-              </ButtonLink>
-            </>
-          }
-        />
+        <title>{notFound ? 'Recipe not found' : 'Recipe unavailable'} · Food Intelligence</title>
+        {notFound ? (
+          <EmptyState
+            icon="utensils"
+            title="Recipe not found"
+            description="This recipe doesn't exist or isn't published."
+            actions={<ButtonLink to="/recipes" variant="primary">Find recipes</ButtonLink>}
+          />
+        ) : (
+          <ErrorState
+            title="We couldn't load this recipe"
+            description={state.message}
+            actions={<Button variant="primary" onClick={reload}>Try again</Button>}
+          />
+        )}
       </Container>
     )
   }
-
-  return <RecipeLayoutExample />
+  // key: switching directly to another recipe remounts the view, resetting servings and other recipe state.
+  return <RecipeView key={state.data.slug} recipe={state.data} />
 }
 
-function RecipeLayoutExample() {
-  const [servings, setServings] = useState(2)
-
+function RecipeView({ recipe }: { recipe: RecipeDetail }) {
+  const [servings, setServings] = useState(recipe.servings ?? 1)
   return (
     <>
-      <title>Recipe page layout · Food Intelligence</title>
+      <title>{`${recipe.title} · Food Intelligence`}</title>
       <Container className="py-8 sm:py-10">
-        <Link
-          to="/recipes"
-          className="inline-flex items-center gap-1.5 text-sm font-semibold text-herb-700 hover:underline"
-        >
+        <Link to="/recipes" className="inline-flex items-center gap-1.5 text-sm font-semibold text-herb-700 hover:underline">
           <Icon name="arrowLeft" className="h-4 w-4" />
           Back to recipe search
         </Link>
 
-        <PreviewNotice title="Layout example: no real recipe data" className="mt-5">
-          This page shows where recipe details will appear once the recipe collection is connected (Phase 3)
-          and nutrition is calculated (Phase 4). Names, quantities, steps and nutrition values are intentionally
-          left blank rather than invented.
-        </PreviewNotice>
-
-        {/* Overview */}
-        <div className="mt-8 grid gap-8 lg:grid-cols-2 lg:items-center">
-          <RecipeImagePlaceholder className="aspect-[4/3] rounded-3xl" label="Recipe photo" />
-          <div>
-            <div className="flex flex-wrap gap-2">
-              <Chip tone="accent">Cuisine</Chip>
-              <Chip>Dietary tag</Chip>
-            </div>
-            <h1 className="mt-4 font-display text-4xl font-semibold tracking-tight text-ink-900 sm:text-5xl">
-              Recipe title
-            </h1>
-            <p className="mt-3 text-lg text-ink-600">
-              A short description of the dish will appear here, such as its flavour, texture and when it's best
-              enjoyed.
-            </p>
-            <dl className="mt-6 grid grid-cols-3 gap-3">
-              <Fact icon="clock" label="Prep time" value="— min" />
-              <Fact icon="flame" label="Cook time" value="— min" />
-              <Fact icon="users" label="Servings" value={String(servings)} />
-            </dl>
+        <header className="mt-6">
+          <div className="flex flex-wrap gap-2">
+            {recipe.cuisine && <Chip tone="accent">{recipe.cuisine}</Chip>}
+            {recipe.course && <Chip>{recipe.course}</Chip>}
+            {recipe.diet_tags.map((t) => (
+              <Chip key={t}>{t}</Chip>
+            ))}
           </div>
-        </div>
+          <h1 className="mt-4 font-display text-4xl font-semibold tracking-tight text-ink-900 sm:text-5xl">{recipe.title}</h1>
+          {recipe.description && <p className="mt-3 max-w-3xl text-lg text-ink-600">{recipe.description}</p>}
+          <dl className="mt-6 grid max-w-xl grid-cols-3 gap-3">
+            <Fact icon="clock" label="Prep time" value={recipe.prep_minutes !== null ? `${recipe.prep_minutes} min` : '—'} />
+            <Fact icon="flame" label="Cook time" value={recipe.cook_minutes !== null ? `${recipe.cook_minutes} min` : '—'} />
+            <Fact icon="users" label="Servings" value={recipe.servings !== null ? String(recipe.servings) : '—'} />
+          </dl>
+          {recipe.diet_tags.length > 0 && (
+            <p className="mt-2 text-xs text-ink-500">Dietary labels are as stated by the recipe source.</p>
+          )}
+        </header>
 
-        {/* Ingredients + instructions */}
-        <div className="mt-12 grid gap-8 lg:grid-cols-[2fr_3fr]">
+        <div className="mt-10 grid gap-8 lg:grid-cols-[2fr_3fr]">
           <section aria-labelledby="ingredients-heading" className={cn(cardClasses, 'p-6')}>
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <h2 id="ingredients-heading" className="font-display text-2xl font-semibold text-ink-900">
-                Ingredients
-              </h2>
-              <ServingControl value={servings} onChange={setServings} />
-            </div>
-            <p className="mt-2 text-sm text-ink-500">
-              Quantities for {servings} {servings === 1 ? 'serving' : 'servings'}. They will scale automatically
-              when recipe data is available.
+            <h2 id="ingredients-heading" className="font-display text-2xl font-semibold text-ink-900">
+              Ingredients
+            </h2>
+            <p className="mt-1 text-sm text-ink-500">
+              As written by the source{recipe.servings !== null ? `, for ${recipe.servings} servings` : ''}.
             </p>
-            <ul className="mt-5 divide-y divide-ink-100">
-              {Array.from({ length: PLACEHOLDER_INGREDIENT_ROWS }, (_, i) => (
-                <li key={i} className="flex items-center justify-between gap-4 py-3">
-                  <span className="flex items-center gap-3">
-                    <span className="h-2 w-2 rounded-full bg-herb-300" aria-hidden="true" />
-                    <span className="text-ink-500">Ingredient {i + 1}</span>
+            <ul className="mt-4 divide-y divide-ink-100">
+              {recipe.ingredients.map((ln) => (
+                <li key={ln.position} className="flex items-start justify-between gap-3 py-2.5">
+                  <span className="text-ink-800">
+                    {ln.text}
+                    {ln.optional && <span className="ml-2 text-xs text-ink-500">(optional)</span>}
                   </span>
-                  <span className="font-medium text-ink-400 tabular-nums">— g</span>
+                  {!ln.ingredient && (
+                    <span className="shrink-0 text-xs text-ink-400" title="Not in our ingredient list, so it isn't used for matching or nutrition">
+                      not matched
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>
@@ -118,40 +114,104 @@ function RecipeLayoutExample() {
             <h2 id="instructions-heading" className="font-display text-2xl font-semibold text-ink-900">
               Instructions
             </h2>
-            <ol className="mt-5 space-y-5">
-              {Array.from({ length: PLACEHOLDER_STEPS }, (_, i) => (
-                <li key={i} className="flex gap-4">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-herb-800 font-semibold text-white">
-                    {i + 1}
-                  </span>
-                  <div className="flex-1 pt-1">
-                    <p className="text-ink-500">Step {i + 1} instructions will appear here.</p>
-                    <div className="mt-2 h-2.5 w-11/12 rounded-full bg-ink-100" aria-hidden="true" />
-                    <div className="mt-2 h-2.5 w-2/3 rounded-full bg-ink-100" aria-hidden="true" />
-                  </div>
-                </li>
-              ))}
-            </ol>
+            {recipe.instructions.length === 0 ? (
+              <p className="mt-4 text-ink-500">The source doesn't provide instructions for this recipe.</p>
+            ) : (
+              <ol className="mt-5 space-y-5">
+                {recipe.instructions.map((step, i) => (
+                  <li key={i} className="flex gap-4">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-herb-800 font-semibold text-white">
+                      {i + 1}
+                    </span>
+                    <p className="flex-1 pt-1 whitespace-pre-line text-ink-800">{step}</p>
+                  </li>
+                ))}
+              </ol>
+            )}
           </section>
         </div>
 
-        {/* Nutrition */}
-        <section aria-labelledby="nutrition-heading" className={cn(cardClasses, 'mt-8 p-6')}>
-          <div className="flex flex-wrap items-end justify-between gap-2">
-            <h2 id="nutrition-heading" className="font-display text-2xl font-semibold text-ink-900">
-              Nutrition
-            </h2>
-            <Link to="/nutrition" className="text-sm font-semibold text-herb-700 hover:underline">
-              What do these numbers mean?
-            </Link>
-          </div>
-          <NutritionPanel className="mt-4" values={NO_NUTRIENT_VALUES} basis="Per serving" />
-          <p className="mt-4 text-sm text-ink-500">
-            Nutrition values will be calculated from verified ingredient data in Phase 4.
-          </p>
-        </section>
+        <NutritionSection slug={recipe.slug} servings={servings} recipeServings={recipe.servings} onServingsChange={setServings} />
+
+        <aside className="mt-8 rounded-2xl bg-cream-100 p-5 text-sm text-ink-700">
+          <p className="font-semibold text-ink-900">Source</p>
+          <p className="mt-1">{recipe.source.attribution}</p>
+          <p className="mt-1 text-ink-500">Licence: {recipe.source.license}</p>
+          {recipe.source.url && (
+            <a href={recipe.source.url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block font-semibold text-herb-700 underline">
+              View the original recipe
+            </a>
+          )}
+        </aside>
       </Container>
     </>
+  )
+}
+
+function NutritionSection({
+  slug, servings, recipeServings, onServingsChange,
+}: { slug: string; servings: number; recipeServings: number | null; onServingsChange: (n: number) => void }) {
+  const requested = recipeServings !== null ? servings : undefined
+  const { state, reload } = useApi(`nutrition:${slug}:${requested ?? ''}`, (signal) => getRecipeNutrition(slug, requested, signal))
+  // Keep showing the last result while a new serving size is calculated, so the panel doesn't flicker.
+  const [lastData, setLastData] = useState<RecipeNutrition | null>(null)
+  if (state.status === 'success' && state.data !== lastData) setLastData(state.data)
+  const data = state.status === 'success' ? state.data : lastData
+
+  return (
+    <section aria-labelledby="nutrition-heading" className={cn(cardClasses, 'mt-8 p-6')}>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h2 id="nutrition-heading" className="font-display text-2xl font-semibold text-ink-900">
+          Nutrition
+        </h2>
+        {recipeServings !== null && <ServingControl value={servings} onChange={onServingsChange} max={50} />}
+      </div>
+
+      {state.status === 'loading' && (
+        <p role="status" className="mt-4 flex items-center gap-2 text-ink-500">
+          <Spinner className="h-4 w-4" /> {lastData ? 'Recalculating…' : 'Calculating nutrition…'}
+        </p>
+      )}
+      {state.status === 'error' && (
+        <p className="mt-4 text-paprika-700" role="alert">
+          {state.message}{' '}
+          <button type="button" onClick={reload} className="font-semibold underline">Try again</button>
+        </p>
+      )}
+      {data && (
+        <>
+          {data.servings !== null ? (
+            <NutritionPanel className="mt-4" nutrients={data.nutrients} field="per_serving" basis={`Per serving (recipe made for ${data.servings})`} />
+          ) : (
+            <NutritionPanel className="mt-4" nutrients={data.nutrients} field="total" basis="Whole recipe (servings not stated by the source)" />
+          )}
+          {data.notes.length > 0 && (
+            <PreviewNotice title="How these values were calculated" className="mt-5">
+              <ul className="list-disc space-y-1 pl-4">
+                {data.notes.map((n) => (
+                  <li key={n}>{n}</li>
+                ))}
+              </ul>
+            </PreviewNotice>
+          )}
+          <details className="mt-4 text-sm">
+            <summary className="cursor-pointer font-semibold text-herb-700">Ingredient-by-ingredient breakdown</summary>
+            <ul className="mt-3 divide-y divide-ink-100">
+              {data.lines.map((ln) => (
+                <li key={ln.position} className="flex flex-wrap justify-between gap-2 py-2">
+                  <span className="text-ink-800">{ln.text}</span>
+                  <span className="text-ink-500">
+                    {NUTRITION_LINE_LABELS[ln.status] ?? ln.status}
+                    {ln.grams !== null && ` · ${ln.grams} g${ln.grams_method === 'fdc_portion' ? ' (estimated)' : ''}`}
+                    {ln.food && ` · USDA: ${ln.food}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </>
+      )}
+    </section>
   )
 }
 

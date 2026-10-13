@@ -10,9 +10,10 @@ A full-stack web application to help people cook with what they already have. Wh
 A food-assistant chatbot will be developed separately as a shared component for several projects and
 integrated later. It is intentionally **not** part of this codebase yet.
 
-> **Current status: Phase 2 (database and data layer) in progress.** The frontend layout (Phase 1) is
-> done. The PostgreSQL schema, Alembic migrations and the USDA nutrition importer are built and tested.
-> The frontend doesn't use the database yet. See
+> **Current status: Phase 3 (recipe search and nutrition) implemented locally, not yet committed.** Ingredient-based
+> recipe search, recipe details, recipe nutrition and a USDA-backed Nutrition Explorer work end to end. **No recipe
+> source is approved for publication yet**, so the public recipe list is empty by design (see `docs/DATA_SOURCES.md`).
+> Favorites and meal plans aren't persisted yet (they need user accounts, Phase 5). See
 > [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md) for the roadmap and
 > [`docs/DEVELOPMENT_LOG.md`](docs/DEVELOPMENT_LOG.md) for progress.
 
@@ -105,15 +106,21 @@ cd ..
    so it's stored as `pending_review` and never shown unless `ALLOW_UNAPPROVED_RECIPE_SOURCES=true`.
    ```powershell
    cd backend
-   .\.venv\Scripts\python -m app.importers.mendeley_recipes   # ~100 s; refuses non-local or production targets
+   .\.venv\Scripts\python -m app.importers.mendeley_recipes   # ~150 s; refuses non-local or production targets
+   .\.venv\Scripts\python -m app.importers.link_ingredients   # links recipe lines to catalogue ingredients (exact matches)
    cd ..
    ```
+   To browse these recipes locally, set `ALLOW_UNAPPROVED_RECIPE_SOURCES=true` in `backend\.env` (development only;
+   the app refuses to start with it in staging/production) and restart the backend. Never deploy with it.
 
 | Database | Used by | Configured in |
 |---|---|---|
 | `food_intelligence` (local) | the app, migrations, importers | `DATABASE_URL` (+ optional `MIGRATION_DATABASE_URL`) |
 | `food_intelligence_test` (local) | pytest only | `TEST_DATABASE_URL` |
 | Neon project `food-intelligence` (later) | production | Render env vars: pooled `DATABASE_URL`, direct `MIGRATION_DATABASE_URL` |
+
+Configuration notes: `ENVIRONMENT` defaults to **production** when unset, so keep `ENVIRONMENT=development` in your local
+`backend\.env`. `PANTRY_STAPLES` (default `water,salt`) lists ingredients that recipe search never counts as missing.
 
 Production is populated only by `alembic upgrade head` and the checksum-verified USDA importer. **Never** restore
 a local database dump there: local databases may contain unapproved recipe data (see `docs/DATA_SOURCES.md`).
@@ -165,9 +172,9 @@ npm run dev
    | URL | Page |
    |---|---|
    | `/` | Home: ingredient search, features, healthy eating, nutrition |
-   | `/recipes` | Find Recipes: ingredient chips, filters, results layout |
-   | `/recipes/example` | Recipe Details: labelled layout example (servings control works) |
-   | `/nutrition` | Nutrition Explorer: breakdown layout, serving sizes |
+   | `/recipes?ingredient=onion&ingredient=tomato` | Find Recipes: real search. With no approved recipes it shows "Our recipe collection is being expanded" |
+   | `/recipes/<slug>` | Recipe Details with nutrition (only for visible recipes; otherwise "Recipe not found") |
+   | `/nutrition` | Nutrition Explorer: search USDA foods (e.g. "lentils"), pick an amount, see values |
    | `/meal-planner` | Meal Planner: weekly planner (in memory only) |
    | `/favorites` | Favorites: empty state |
    | any other path, e.g. `/xyz` | Not-found page |

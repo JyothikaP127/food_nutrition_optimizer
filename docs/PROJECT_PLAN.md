@@ -56,7 +56,7 @@ Status: ✅ done · 🔄 in progress · ⏳ not started
 - Backend linting/formatting (Ruff) and type checking
 - Optional: GitHub repository + CI workflow running tests, lint and build on each push
 
-### Phase 2: Database and data layer 🔄
+### Phase 2: Database and data layer ✅ (committed as `85e6d27`)
 Done (tested against a temporary PostgreSQL 18.6 instance):
 - ✅ PostgreSQL 18.6 installed by the user; idempotent local setup script (role `food_intelligence_app`,
   databases `food_intelligence` and `food_intelligence_test`)
@@ -85,15 +85,35 @@ Remaining (blockers for publishing recipes, not for starting Phase 3 locally):
 - ⏳ Owner review of the 65 catalogue mappings; dal/curry leaves/jaggery/paneer need a defensible nutrition source
 - Later (Phases 5–6): users, favorites and meal-plan tables (design in `docs/ARCHITECTURE.md`)
 
-### Phase 3: Ingredient-based recipe search ⏳
-- API: list/search ingredients (autocomplete); find recipes by ingredients, ranked by match percentage and missing ingredients
-- Frontend: ingredient input with chips, results list, recipe detail page
-- Tests for ranking logic and endpoints
+### Phase 3: Recipe search and nutrition integration 🔄 (implemented locally; C1 fixes applied; awaiting review/commit)
+- ✅ API: ingredient autocomplete (aliases), recipe search with explainable ranking, filters from real data, details,
+  recipe nutrition, USDA food search/nutrition; visibility enforced everywhere (unpublished recipes return 404)
+- ✅ Exact-match linking of recipe lines to the catalogue; catalogue v2 (89 ingredients, 68 verified, 21 unresolved)
+- ✅ Nutrition engine (Phase 4 core): exact/estimated grams, complete/partial/unavailable status, never treats missing as 0
+- ✅ Frontend: central API client; Find Recipes, Recipe Details and Nutrition Explorer use real data, with loading,
+  empty, error and "collection being expanded" states
+- ✅ Tests: 99 backend tests (22 new for the API, ranking, nutrition and visibility)
+- ⏳ **Blocker for public recipes:** no approved recipe source (see `docs/DATA_SOURCES.md` §5)
+- ⏳ Catalogue coverage: ~70% of recipe lines link; dals, curry leaves, jaggery and paneer still have no nutrition source
+- ⏳ Count units ("2 onions") and ambiguous portions can't be converted, so most recipe totals are partial
 
-### Phase 4: Nutrition information ⏳
-- Nutrition per recipe and per serving (calories, protein, carbs, fat, fibre…)
-- Decide data source: precomputed dataset vs. external nutrition API (e.g. USDA FoodData Central)
-- Frontend nutrition panel; filters (e.g. high-protein, calorie range)
+### Pre-Phase-4 completion checkpoints (agreed 2026-10-13)
+Decisions: non-commercial academic project; built-in email/password accounts (secure hashing, httpOnly session
+cookies, CSRF protection, login rate limiting) pulled forward before Phase 4; Render + a separate Neon production
+database (no custom domain yet; the owner creates the cloud resources); water and salt are configurable pantry staples;
+Vitest + Testing Library for frontend tests (Playwright optional); the transcript is exported at the end of the project.
+- **C1** ✅ (awaiting review): Phase 3 fixes (optional-line qualification, fail-safe `ENVIRONMENT`, Render override
+  refusal, bounded diet filters, recipe-view reset) and the pantry-staples rule
+- **C2** ⏳ Frontend test tooling (Vitest, Testing Library), backend lint (Ruff), full frontend review
+- **C3** ⏳ Matching/parsing/catalogue/nutrition quality (catalogue v3, count units where USDA publishes weights, golden tests)
+- **C4** ⏳ Production preparation (Render config, deployment runbook, CORS, security headers, rate limiting)
+- **C5** ⏳ Accounts, persistent favorites and meal plans
+- **C6** ⏳ Recipe sources: document the Archana's Kitchen permission and review publication status; Wikibooks importer
+- **C7** ⏳ Deployment with the owner, final documentation and handover
+
+### Phase 4: Nutrition information (remaining) ⏳
+- Nutrition-based filters (e.g. high-protein, calorie range) once totals are complete enough to filter on
+- Owner review of catalogue mappings; defensible sources for the unresolved Indian staples
 
 ### Phase 5: User accounts ⏳
 - Registration/login (hashed passwords, JWT or secure session cookies)

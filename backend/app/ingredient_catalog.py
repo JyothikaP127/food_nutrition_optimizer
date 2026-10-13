@@ -1,7 +1,7 @@
 """Curated catalogue of common Indian / South Indian ingredients, their aliases and USDA FDC mappings.
 
-Version: indian-ingredients-v1 (prepared 2026-10-13 by searching the imported FDC data; to be reviewed by
-the project owner). Loaded with `python -m app.importers.ingredients`.
+Version: indian-ingredients-v2 (v1 prepared 2026-10-13; v2 adds water, honey, salted butter and common recipe
+spellings found while linking recipes; prepared by searching the imported FDC data; to be reviewed by the project owner). Loaded with `python -m app.importers.ingredients`.
 
 A mapping is included only when the FDC description identifies the SAME food in the SAME state
 (same species/part, raw or dry as bought, same processing). The exact FDC description is pinned and
@@ -16,7 +16,8 @@ Aliases are regional names (Hindi, Tamil, Kannada, Telugu, Malayalam) in Latin s
 
 from dataclasses import dataclass
 
-CATALOG_VERSION = "indian-ingredients-v1"
+CATALOG_VERSION = "indian-ingredients-v2"
+CATALOG_FAMILY = "indian-ingredients-"  # every version of this catalogue; newer versions supersede older mappings
 
 SR = "usda_fdc_sr_legacy"
 FOUNDATION = "usda_fdc_foundation"
@@ -143,6 +144,10 @@ CATALOG: tuple[CatalogEntry, ...] = (
     _e("sugar", ("white sugar", "cheeni", "sakkarai"), FdcRef(SR, "169655", "Sugars, granulated"), "Granulated white sugar."),
     _e("jaggery", ("gur", "vellam", "bella", "bellam", "sharkara"), None, "No FDC food for jaggery."),
     _e("salt", ("namak", "uppu", "table salt"), FdcRef(SR, "173468", "Salt, table"), "Table salt."),
+    _e("water", ("drinking water", "tap water", "paani", "thanni", "neeru"),
+       FdcRef(SR, "173647", "Beverages, water, tap, drinking"),
+       "Drinking water; FDC reports 0 for energy, protein, fat, carbohydrate and fibre."),
+    _e("honey", ("shahad", "madhu", "then"), FdcRef(SR, "169640", "Honey"), "Honey."),
     # --- Dairy and fats --------------------------------------------------------------------------
     _e("whole milk", ("whole cow milk", "full fat cow milk"),
        FdcRef(SR, "172217", "Milk, whole, 3.25% milkfat, without added vitamin A and vitamin D"),
@@ -156,6 +161,9 @@ CATALOG: tuple[CatalogEntry, ...] = (
     _e("ghee", ("clarified butter", "nei", "neyyi", "tuppa", "desi ghee"),
        FdcRef(SR, "171314", "Butter, Clarified butter (ghee)"), "FDC names it ghee."),
     _e("unsalted butter", ("white butter", "makhan"), FdcRef(SR, "173430", "Butter, without salt"), "Unsalted butter."),
+    _e("salted butter", ("table butter",), FdcRef(SR, "173410", "Butter, salted"), "Salted butter."),
+    _e("butter", (), None, "Salted or unsalted not specified (they differ in sodium; the core nutrients are close but not identical)."),
+    _e("oil", ("cooking oil", "vegetable oil", "refined oil"), None, "Type of oil not specified."),
     _e("paneer", (), None, "No FDC food for paneer (western cottage cheese is a different product)."),
     _e("coconut oil", ("thengai ennai", "kobbari enne", "velichenna"), FdcRef(SR, "171412", "Oil, coconut"), "Coconut oil."),
     _e("sesame oil", ("gingelly oil", "til oil", "nallennai", "ellenne", "nuvvula nune"),
@@ -181,7 +189,7 @@ CATALOG: tuple[CatalogEntry, ...] = (
     _e("cloves", ("laung", "lavang", "lavangam", "krambu"), FdcRef(SR, "171321", "Spices, cloves, ground"), "Cloves."),
     _e("cinnamon", ("dalchini", "pattai", "chakke"), None,
        "Indian dalchini is often cassia; the FDC item doesn't state the species."),
-    _e("black pepper", ("kali mirch", "peppercorns", "black peppercorns", "milagu", "menasu", "miriyalu", "kurumulaku"),
+    _e("black pepper", ("kali mirch", "peppercorns", "black peppercorns", "whole black peppercorns", "black pepper powder", "ground black pepper", "milagu", "menasu", "miriyalu", "kurumulaku"),
        FdcRef(SR, "170931", "Spices, pepper, black"), "Black pepper."),
     _e("fenugreek seeds", ("methi seeds", "methi dana", "vendhayam", "menthya", "menthulu", "uluva"),
        FdcRef(SR, "171324", "Spices, fenugreek seed"), "Fenugreek seed."),
@@ -189,13 +197,16 @@ CATALOG: tuple[CatalogEntry, ...] = (
     _e("bay leaf", ("tej patta", "biryani leaf", "brinji ilai"), None,
        "Indian tej patta is Cinnamomum tamala; FDC 'bay leaf' is bay laurel (Laurus nobilis)."),
     _e("asafoetida", ("hing", "perungayam", "ingu", "inguva", "kayam"), None, "No FDC food for asafoetida."),
-    _e("garam masala", (), None, "Spice blend with no standard composition."),
+    _e("garam masala", ("garam masala powder",), None, "Spice blend with no standard composition."),
+    _e("dry red chillies", ("dry red chilli", "dried red chillies", "whole red chillies", "byadgi chilli"), None,
+       "Whole dried red chillies of unstated variety; FDC only has ground cayenne."),
+    _e("ginger garlic paste", ("ginger-garlic paste",), None, "A blend with no standard ginger:garlic ratio."),
     # --- Nuts and eggs ---------------------------------------------------------------------------
     _e("cashews", ("cashew nuts", "kaju", "mundiri", "godambi", "jeedipappu"),
        FdcRef(FOUNDATION, "2515374", "Nuts, cashew nuts, raw"), "Raw cashews; Foundation complete."),
     _e("peanuts", ("groundnuts", "moongphali", "verkadalai", "kadalekai", "palli", "nilakadala"),
        FdcRef(SR, "172430", "Peanuts, all types, raw"), "Raw peanuts."),
     _e("almonds", ("badam",), FdcRef(FOUNDATION, "2346393", "Nuts, almonds, whole, raw"), "Raw whole almonds; Foundation complete."),
-    _e("egg", ("eggs", "anda", "muttai", "motte", "guddu", "mutta"), FdcRef(SR, "171287", "Egg, whole, raw, fresh"),
+    _e("egg", ("eggs", "whole eggs", "anda", "muttai", "motte", "guddu", "mutta"), FdcRef(SR, "171287", "Egg, whole, raw, fresh"),
        "Whole raw hen's egg."),
 )

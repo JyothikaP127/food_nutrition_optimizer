@@ -4,6 +4,7 @@ Secrets (database passwords, API keys) must only ever come from the environment,
 never from source code. See `.env.example` for the available variables.
 """
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
@@ -20,10 +21,14 @@ class Settings(BaseSettings):
         env_file=BACKEND_DIR / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        # Validation errors must never echo the loaded values (they include database credentials).
+        hide_input_in_errors=True,
     )
 
     app_name: str = "Food Intelligence API"
-    environment: Literal["development", "test", "staging", "production"] = "development"
+    # Fail-safe default: an unconfigured deployment behaves as production. Local development sets
+    # ENVIRONMENT=development in backend/.env (see .env.example).
+    environment: Literal["development", "test", "staging", "production"] = "production"
     debug: bool = False
 
     # Comma-separated list of browser origins allowed to call the API.
@@ -44,6 +49,12 @@ class Settings(BaseSettings):
     # deployed environment (staging or production), because those are reachable by others.
     allow_unapproved_recipe_sources: bool = False
 
+    # Pantry staples: catalogue ingredient names assumed to be available, so they never count as a
+    # missing ingredient in recipe search (they are reported separately). Comma-separated in the
+    # environment, e.g. PANTRY_STAPLES=water,salt ; set it empty to disable. Nutrition is unaffected:
+    # staple lines are calculated exactly like any other line.
+    pantry_staples: Annotated[list[str], NoDecode] = ["water", "salt"]
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def split_origins(cls, value: object) -> object:
@@ -51,15 +62,33 @@ class Settings(BaseSettings):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
         return value
 
+    @field_validator("pantry_staples", mode="before")
+    @classmethod
+    def split_staples(cls, value: object) -> object:
+        if isinstance(value, str):
+            value = value.split(",")
+        if isinstance(value, list):
+            return [" ".join(str(v).lower().split()) for v in value if str(v).strip()]
+        return value
+
     @model_validator(mode="after")
     def forbid_unapproved_sources_when_deployed(self) -> "Settings":
-        if self.allow_unapproved_recipe_sources and self.environment not in ("development", "test"):
+        if not self.allow_unapproved_recipe_sources:
+            return self
+        if self.environment not in ("development", "test"):
             raise ValueError("ALLOW_UNAPPROVED_RECIPE_SOURCES may only be true when ENVIRONMENT is development or test")
+        if running_on_render():
+            # Render sets RENDER=true in every service. Any Render deployment is reachable by others.
+            raise ValueError("ALLOW_UNAPPROVED_RECIPE_SOURCES must be false on Render, whatever ENVIRONMENT says")
         return self
 
     @property
     def effective_migration_url(self) -> str | None:
         return self.migration_database_url or self.database_url
+
+
+def running_on_render() -> bool:
+    return bool(os.environ.get("RENDER", "").strip())
 
 
 @lru_cache

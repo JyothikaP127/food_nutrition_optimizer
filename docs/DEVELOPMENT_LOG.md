@@ -351,3 +351,109 @@ Nothing implemented yet: no schema, no imports, no cloud resources.
   327 aliases, 65 verified mappings (0 other), 0 recipe sources, 0 recipes, 0 publicly visible recipes.
 - `GET /api/health/ready`: 200 `{"status":"ready","database":"ok","schema_revision":"0002","expected_revision":"0002"}`.
 - Frontend: lint exit 0, build OK (no frontend changes in Phase 2).
+
+---
+
+## Session 9: 2026-10-13: Phase 2 committed; Phase 3 (recipe search and nutrition) implemented locally
+
+### Phase 2 commit
+- Staged exactly the 42 approved paths (list compared with the actual changes first; no `.vscode`, `.env`, raw data
+  or caches; secret scan of the staged diff clean). Committed as **`85e6d27`** and pushed normally
+  (`412aacd..85e6d27`); `main` = `origin/main`.
+- Note: the approved commit message still says "57 tests"; at commit time there were 77, plus the ingredient
+  catalogue and migration `0002`. It was used verbatim as approved, and history was not rewritten.
+
+### Phase 3: what exists now (verified)
+- **Backend API** (`app/api/recipes.py`, `app/api/foods.py`, `app/api/schemas.py`):
+  - `/api/ingredients`, `/api/recipes/search`, `/api/recipes/filters`, `/api/recipes/{slug}`,
+    `/api/recipes/{slug}/nutrition`, `/api/foods/search`, `/api/foods/{id}/nutrition`
+  - Every recipe query goes through `visible_recipes()`; unpublished recipes return 404.
+- **Linking** (`app/recipes/linking.py`, `python -m app.importers.link_ingredients`): exact normalised matches only.
+  Fixed during testing: bulk UPDATE left already-loaded objects stale in the same session; they're now expired.
+- **Ranking** (`app/recipes/matching.py`): fewest missing, then most matched, then fewest unrecognised lines, then title.
+  The first version ranked coverage before matched count, so a "1 of 1" recipe beat a "5 of 6" one. Changed after the
+  browser check, with a regression test.
+- **Nutrition** (`app/nutrition/calculator.py`): exact (mass units) or estimated (USDA portion for the verified food and
+  the same unit) grams. Unknown is never 0, except for verified foods whose value is exactly 0. Status is
+  complete/partial/unavailable with coverage and an `estimated` flag. Negative carbohydrate-by-difference counts as 0.
+  Per-serving values are only given when the recipe states its servings.
+- **Catalogue v2:** 89 ingredients, 349 aliases, 68 verified, 21 unresolved (adds water, honey, salted butter and common
+  recipe spellings; see `docs/DATA_SOURCES.md`). Loaded into `food_intelligence` (dry run, then two identical runs).
+- **Frontend:**
+  - `lib/api.ts` (typed client, user-safe errors, env-based URL) and `lib/useApi.ts` (abortable requests, retry, HTTP status).
+  - Find Recipes: real search, filters from `/api/recipes/filters`, ranked cards with have/missing chips, paging,
+    unknown-term notice, and a "collection being expanded" state when nothing is published. The layout-example card
+    and the hard-coded cuisine/diet lists were removed.
+  - Recipe Details: real data, source attribution, licence and link; nutrition panel with Complete / Partial (≥, %) /
+    Estimated / Not available labels; a servings control that keeps the last values while recalculating; a per-line breakdown.
+  - Nutrition Explorer: USDA food search, amounts of 50–250 g, real values, an approximate energy split and the citation.
+  - Favorites and Meal Planner are unchanged: there are no user or meal-plan tables and no auth (Phase 5).
+
+### Local evaluation (unapproved data stays local and hidden)
+- Mendeley imported into **local** `food_intelligence` as `pending_review` (6,871 recipes), then linked: 53,873 of
+  76,487 named lines (70.4%). Public settings: **0 visible recipes**, search total 0, detail and nutrition 404 (verified).
+- Browser check through Vite with a temporary backend that had `ALLOW_UNAPPROVED_RECIPE_SOURCES=true` set for that
+  process only (`.env` unchanged; the process was stopped afterwards): search, filters, paging, details, nutrition
+  and the 404 page all work. Screenshots time out because the Chrome window is hidden, so the visual review is still
+  for the owner.
+- Nutrition on 400 random recipes: energy partial 338, unavailable 61, complete 1, so totals are mostly lower bounds.
+
+### Verification
+- Backend: **99 passed** against `food_intelligence_test` (54 passed + 45 skipped without it). Alembic `0002 (head)`, no drift.
+- Frontend: `tsc` clean, lint exit 0, build OK.
+
+### Remaining / blockers
+- **No approved public recipe source.** Mendeley needs written permission from Archana's Kitchen. IndicRecipeNutri
+  (CC BY-NC-SA 4.0, factual fields only) needs a field review and a decision on the site's commercial status (the owner's decision).
+- Catalogue coverage (olive oil, capsicum, ajwain, chaat masala, …), unresolved staples (dals, curry leaves, jaggery, paneer),
+  and count units: these limit how often nutrition is complete.
+- Favorites and meal plans need accounts (Phase 5) before persistence.
+- Not production-ready: no deployment config yet, no auth, no rate limiting.
+
+---
+
+## Session 10: 2026-10-13: Pre-Phase-4 plan agreed; checkpoint C1 (Phase 3 fixes, pantry staples)
+
+**Decisions (owner):**
+- Non-commercial academic project.
+- Accounts, favorites and meal plans pulled forward before Phase 4, using built-in email/password auth (secure
+  hashing, httpOnly session cookies, CSRF, login rate limiting).
+- Render plus a separate Neon database; no custom domain; the owner creates the cloud resources.
+- Water and salt are configurable pantry staples.
+- Vitest and Testing Library for frontend tests.
+- The transcript is exported at the end of the project.
+- The owner reports having received approval from Archana's Kitchen. Not yet reviewed or documented, so the
+  Mendeley source stays `pending_review` until checkpoint C6.
+
+### C1 changes
+- **Optional-line qualification** (`app/recipes/matching.py`): the qualifying subquery now requires a required
+  (`is_optional = false`) line, and results with zero matched ingredients are dropped defensively. Measured on the local
+  evaluation data: 72 of 3,850 results had zero matches before the fix; 0 after.
+- **Fail-safe configuration** (`app/config.py`):
+  - `ENVIRONMENT` defaults to `production` (the local `.env` and `.env.example` keep `development`).
+  - `ALLOW_UNAPPROVED_RECIPE_SOURCES=true` is refused whenever `RENDER` is set, whatever the environment.
+  - `hide_input_in_errors=True`: found during validation, the settings error message had echoed a truncated dump of
+    all loaded values (which can include `DATABASE_URL`); it now shows only the message.
+- **Diet filter bounds** (`app/api/recipes.py`): at most 10 values of at most 40 characters; otherwise 422, matching the
+  existing ingredient-limit convention.
+- **Pantry staples** (`PANTRY_STAPLES`, default `water,salt`): staples are never missing and don't count as matched;
+  they're returned as `assumed_staples` and shown on result cards. A staple alone never qualifies a recipe. Nutrition is
+  unchanged (tested: identical nutrition with and without the rule).
+- **Frontend:**
+  - `RecipeView` is keyed by slug, so switching recipes resets servings.
+  - Result cards show "Assumed in your pantry: ...".
+  - Removed the unused `RecipeImagePlaceholder`.
+  - The `eslint-disable` comment in `useApi.ts` was **not** obsolete, contrary to the Phase 3 review: oxlint honours it
+    and enforces `react-hooks/exhaustive-deps`. Removing it brought the warning back, so it was restored with a clearer
+    explanation.
+- **Docs:** ARCHITECTURE (config table, ranking, staples, bounds, D28–D29), README configuration notes, `.env.example`,
+  PROJECT_PLAN (Phase 2 marked done as `85e6d27`, C1–C7 checkpoint list).
+
+### C1 validation (all run)
+- Backend: **111 passed** against `food_intelligence_test` (12 new tests); without a test database 58 passed and
+  53 database tests skipped with "TEST_DATABASE_URL is not set".
+- Alembic: local `food_intelligence` at `0002 (head)`, `alembic check` reports no drift (no migration or import run).
+- Startup with `RENDER=true ENVIRONMENT=development ALLOW_UNAPPROVED_RECIPE_SOURCES=true`: refused (`ValidationError`);
+  without `RENDER`: starts. No `.env` → `production`.
+- Public endpoints with default settings, for a real pending recipe: search total 0, detail 404, nutrition 404.
+- Frontend: no frontend tests exist yet (Vitest arrives in C2); `tsc` exit 0, lint exit 0, build OK.

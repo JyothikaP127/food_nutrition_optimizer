@@ -1,26 +1,26 @@
 import { useState, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { IngredientInput } from '../components/IngredientInput'
-import { RecipeImagePlaceholder } from '../components/illustrations'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { Chip } from '../components/ui/Chip'
 import { Container } from '../components/ui/Container'
 import { Icon } from '../components/ui/Icon'
 import { PageHeader } from '../components/ui/PageHeader'
-import { EmptyState, PreviewNotice } from '../components/ui/States'
+import { EmptyState, ErrorState, PreviewNotice, Spinner } from '../components/ui/States'
+import { getRecipeFilters, searchRecipes, type RecipeFilters, type RecipeSummary } from '../lib/api'
 import {
   activeFilterCount,
-  CUISINES,
-  DIETS,
   EMPTY_SEARCH,
-  LAYOUT_EXAMPLE_ID,
   MAX_TIME_OPTIONS,
   parseRecipeSearch,
   toSearchParams,
   type RecipeSearch,
 } from '../lib/recipeSearch'
 import { cardClasses, cn, inputClasses, labelClasses } from '../lib/styles'
+import { useApi } from '../lib/useApi'
 import { useIngredientList } from '../lib/useIngredientList'
+
+const PAGE_SIZE = 12
 
 export default function FindRecipesPage() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -49,6 +49,9 @@ export default function FindRecipesPage() {
 
 function SearchForm({ initial, onSubmit }: { initial: RecipeSearch; onSubmit: (search: RecipeSearch) => void }) {
   const list = useIngredientList(initial.ingredients)
+  // Filter options come from the data (only cuisines/diets that published recipes actually have).
+  const { state: filterState } = useApi<RecipeFilters>('filters', (signal) => getRecipeFilters(signal))
+  const filterOptions = filterState.status === 'success' ? filterState.data : null
   const [cuisine, setCuisine] = useState(initial.cuisine)
   const [diets, setDiets] = useState<string[]>(initial.diets)
   const [maxTime, setMaxTime] = useState(initial.maxTime)
@@ -113,6 +116,21 @@ function SearchForm({ initial, onSubmit }: { initial: RecipeSearch; onSubmit: (s
               </button>
             </div>
 
+            {filterState.status === 'loading' && (
+              <p className="mt-5 flex items-center gap-2 text-sm text-ink-500">
+                <Spinner className="h-4 w-4" /> Loading filters…
+              </p>
+            )}
+            {filterState.status === 'error' && (
+              <p className="mt-5 text-sm text-paprika-700">Filters couldn't be loaded. {filterState.message}</p>
+            )}
+            {filterOptions && filterOptions.cuisines.length === 0 && filterOptions.diets.length === 0 && (
+              <p className="mt-5 text-sm text-ink-500">
+                Cuisine and diet filters appear once published recipes are available.
+              </p>
+            )}
+
+            {filterOptions && filterOptions.cuisines.length > 0 && (
             <div className="mt-5">
               <label htmlFor="cuisine" className={labelClasses}>
                 Cuisine
@@ -124,18 +142,20 @@ function SearchForm({ initial, onSubmit }: { initial: RecipeSearch; onSubmit: (s
                 className={cn(inputClasses, 'mt-1.5')}
               >
                 <option value="">Any cuisine</option>
-                {CUISINES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
+                {filterOptions.cuisines.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label} ({c.count})
                   </option>
                 ))}
               </select>
             </div>
+            )}
 
+            {filterOptions && filterOptions.diets.length > 0 && (
             <fieldset className="mt-6">
-              <legend className={labelClasses}>Dietary preferences</legend>
+              <legend className={labelClasses}>Dietary preferences (as stated by the source)</legend>
               <div className="mt-2 flex flex-wrap gap-2">
-                {DIETS.map((diet) => {
+                {filterOptions.diets.map(({ value: diet, label }) => {
                   const checked = diets.includes(diet)
                   return (
                     <label
@@ -154,12 +174,13 @@ function SearchForm({ initial, onSubmit }: { initial: RecipeSearch; onSubmit: (s
                         onChange={() => toggleDiet(diet)}
                       />
                       {checked && <Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />}
-                      {diet}
+                      {label}
                     </label>
                   )
                 })}
               </div>
             </fieldset>
+            )}
 
             <fieldset className="mt-6">
               <legend className={labelClasses}>Preparation time</legend>
@@ -202,6 +223,22 @@ function SearchForm({ initial, onSubmit }: { initial: RecipeSearch; onSubmit: (s
 }
 
 function Results({ applied, onExample }: { applied: RecipeSearch; onExample: (search: RecipeSearch) => void }) {
+  const [offset, setOffset] = useState(0)
+  const key = applied.ingredients.length ? `${toSearchParams(applied).toString()}&offset=${offset}` : null
+  const { state, reload } = useApi(key, (signal) =>
+    searchRecipes(
+      {
+        ingredients: applied.ingredients,
+        cuisine: applied.cuisine || undefined,
+        diets: applied.diets,
+        maxMinutes: applied.maxTime ? Number(applied.maxTime) : undefined,
+        limit: PAGE_SIZE,
+        offset,
+      },
+      signal,
+    ),
+  )
+
   if (applied.ingredients.length === 0) {
     return (
       <EmptyState
@@ -209,115 +246,184 @@ function Results({ applied, onExample }: { applied: RecipeSearch; onExample: (se
         title="Start with your ingredients"
         description="Add a few ingredients above and press Find recipes. You'll see which dishes you can cook and what you'd still need."
         actions={
-          <Button
-            variant="secondary"
-            onClick={() => onExample({ ...EMPTY_SEARCH, ingredients: ['eggs', 'spinach', 'tomatoes'] })}
-          >
+          <Button variant="secondary" onClick={() => onExample({ ...EMPTY_SEARCH, ingredients: ['onion', 'tomato', 'rice'] })}>
             Try an example search
           </Button>
         }
       />
     )
   }
+  if (state.status === 'loading' || state.status === 'idle') {
+    return (
+      <div role="status" className="flex items-center justify-center gap-3 rounded-3xl bg-white/60 py-16 text-ink-600">
+        <Spinner className="h-6 w-6 text-herb-700" /> Searching recipes…
+      </div>
+    )
+  }
+  if (state.status === 'error') {
+    return (
+      <ErrorState
+        title="Search didn't work"
+        description={state.message}
+        actions={<Button variant="primary" onClick={reload}>Try again</Button>}
+      />
+    )
+  }
 
-  const timeLabel = MAX_TIME_OPTIONS.find((o) => o.value === applied.maxTime)?.label
+  const data = state.data
+  const unknownNotice = data.unrecognized_terms.length > 0 && (
+    <PreviewNotice title="Some ingredients aren't in our ingredient list yet">
+      We couldn't match <strong>{data.unrecognized_terms.join(', ')}</strong>, so they were left out of the search.
+      Try a more common name (for example "toor dal" or "jeera").
+    </PreviewNotice>
+  )
 
+  if (data.public_recipe_count === 0) {
+    return (
+      <div className="space-y-6">
+        {unknownNotice}
+        <EmptyState
+          icon="utensils"
+          title="Our recipe collection is being expanded"
+          description={
+            <>
+              <p>
+                No recipes are published yet. We only publish recipes once their source has confirmed permission
+                to share them, so this list is empty for now.
+              </p>
+              {data.query_ingredients.length > 0 && (
+                <p className="mt-2 text-sm text-ink-500">Recognised: {data.query_ingredients.join(', ')}.</p>
+              )}
+            </>
+          }
+          actions={<ButtonLink to="/nutrition" variant="secondary">Explore ingredient nutrition</ButtonLink>}
+        />
+      </div>
+    )
+  }
+
+  if (data.results.length === 0) {
+    return (
+      <div className="space-y-6">
+        {unknownNotice}
+        <EmptyState
+          icon="search"
+          title="No matching recipes"
+          description="No published recipe uses these ingredients with the selected filters. Try fewer filters or add more ingredients."
+        />
+      </div>
+    )
+  }
+
+  const firstShown = data.offset + 1
+  const lastShown = data.offset + data.results.length
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-sm font-semibold text-ink-600">Your search</p>
-        <ul className="mt-2 flex flex-wrap gap-2" aria-label="Applied search criteria">
-          {applied.ingredients.map((name) => (
-            <li key={name}>
-              <Chip tone="have">{name}</Chip>
-            </li>
-          ))}
-          {applied.cuisine && (
-            <li>
-              <Chip tone="accent">{applied.cuisine}</Chip>
-            </li>
-          )}
-          {applied.diets.map((diet) => (
-            <li key={diet}>
-              <Chip tone="accent">{diet}</Chip>
-            </li>
-          ))}
-          {applied.maxTime && timeLabel && (
-            <li>
-              <Chip tone="accent">{timeLabel}</Chip>
-            </li>
-          )}
-        </ul>
-      </div>
-
-      <PreviewNotice title="Recipe matching isn't connected yet">
-        Your criteria are ready, but no recipes were searched. Matching against a recipe database arrives in Phase 3.
-        The card below is a <strong>layout example</strong> showing how results will look. It is not a real recipe.
-      </PreviewNotice>
-
-      <div className="grid gap-6 md:grid-cols-2">
-        <ExampleRecipeCard />
-        <div className={cn(cardClasses, 'p-6')}>
-          <h3 className="font-display text-xl font-semibold text-ink-900">Reading your results</h3>
-          <p className="mt-2 text-ink-600">Each recipe will show how well it matches what's in your kitchen.</p>
-          <dl className="mt-5 space-y-4">
-            <div>
-              <dt>
-                <Chip tone="have">You have</Chip>
-              </dt>
-              <dd className="mt-1.5 text-sm text-ink-600">Ingredients from your list that the recipe uses.</dd>
-            </div>
-            <div>
-              <dt>
-                <Chip tone="missing">Missing</Chip>
-              </dt>
-              <dd className="mt-1.5 text-sm text-ink-600">Ingredients you'd still need to buy or swap.</dd>
-            </div>
-            <div>
-              <dt className="text-sm font-semibold text-ink-800">Match</dt>
-              <dd className="mt-1 text-sm text-ink-600">
-                How much of the recipe you can already cover. Best matches will be listed first.
-              </dd>
-            </div>
-          </dl>
-        </div>
-      </div>
+      {unknownNotice}
+      <p className="text-sm text-ink-600" aria-live="polite">
+        Showing <strong>{firstShown}–{lastShown}</strong> of {data.total} recipes, best matches first (fewest missing
+        ingredients, then the most ingredients you have).
+      </p>
+      <ul className="grid gap-5 md:grid-cols-2">
+        {data.results.map((r) => (
+          <li key={r.slug}>
+            <RecipeCard recipe={r} />
+          </li>
+        ))}
+      </ul>
+      {(data.offset > 0 || lastShown < data.total) && (
+        <nav aria-label="Result pages" className="flex items-center justify-between">
+          <Button variant="secondary" size="sm" disabled={data.offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
+            <Icon name="chevronLeft" className="h-4 w-4" /> Previous
+          </Button>
+          <Button variant="secondary" size="sm" disabled={lastShown >= data.total} onClick={() => setOffset(offset + PAGE_SIZE)}>
+            Next <Icon name="chevronRight" className="h-4 w-4" />
+          </Button>
+        </nav>
+      )}
     </div>
   )
 }
 
-function ExampleRecipeCard() {
+const MAX_CHIPS = 6
+
+function ChipList({ items, tone }: { items: string[]; tone: 'have' | 'missing' }) {
+  const shown = items.slice(0, MAX_CHIPS)
   return (
-    <article className={cn(cardClasses, 'flex flex-col overflow-hidden')}>
-      <RecipeImagePlaceholder className="aspect-[16/10]" label="Layout example" />
-      <div className="flex flex-1 flex-col p-5">
-        <h3 className="font-display text-xl font-semibold text-ink-900">Recipe title</h3>
-        <p className="mt-1 flex items-center gap-4 text-sm text-ink-500">
+    <div className="mt-1.5 flex flex-wrap gap-1.5">
+      {shown.map((name) => (
+        <Chip key={name} tone={tone}>
+          {name}
+        </Chip>
+      ))}
+      {items.length > MAX_CHIPS && <span className="self-center text-xs text-ink-500">+{items.length - MAX_CHIPS} more</span>}
+    </div>
+  )
+}
+
+function RecipeCard({ recipe }: { recipe: RecipeSummary }) {
+  const known = recipe.matched_ingredients.length + recipe.missing_ingredients.length
+  return (
+    <article className={cn(cardClasses, 'flex h-full flex-col p-5')}>
+      <h3 className="font-display text-xl font-semibold text-ink-900">
+        <Link to={`/recipes/${encodeURIComponent(recipe.slug)}`} className="hover:text-herb-700 hover:underline">
+          {recipe.title}
+        </Link>
+      </h3>
+      <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-500">
+        {recipe.cuisine && <span>{recipe.cuisine}</span>}
+        {recipe.total_minutes !== null && (
           <span className="inline-flex items-center gap-1.5">
-            <Icon name="clock" className="h-4 w-4" />— min
+            <Icon name="clock" className="h-4 w-4" />
+            {recipe.total_minutes} min
           </span>
+        )}
+        {recipe.servings !== null && (
           <span className="inline-flex items-center gap-1.5">
-            <Icon name="users" className="h-4 w-4" />— servings
+            <Icon name="users" className="h-4 w-4" />
+            {recipe.servings} servings
           </span>
+        )}
+      </p>
+
+      <div className="mt-4">
+        <p className="text-sm font-semibold text-ink-800">
+          You have {recipe.matched_ingredients.length} of {known} recognised ingredients
         </p>
-
-        <div className="mt-4">
-          <p className="text-xs font-semibold tracking-wide text-ink-500 uppercase">You have</p>
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
-            <Chip tone="have">Ingredient</Chip>
-            <Chip tone="have">Ingredient</Chip>
-          </div>
-          <p className="mt-3 text-xs font-semibold tracking-wide text-ink-500 uppercase">Missing</p>
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
-            <Chip tone="missing">Ingredient</Chip>
-          </div>
+        <div
+          className="mt-1.5 h-2 overflow-hidden rounded-full bg-ink-100"
+          role="img"
+          aria-label={`${Math.round(recipe.coverage * 100)}% of recognised ingredients`}
+        >
+          <div className="h-full rounded-full bg-herb-500" style={{ width: `${Math.round(recipe.coverage * 100)}%` }} />
         </div>
-
-        <ButtonLink to={`/recipes/${LAYOUT_EXAMPLE_ID}`} variant="secondary" size="sm" className="mt-5 self-start">
-          View recipe page layout
-          <Icon name="arrowRight" className="h-4 w-4" />
-        </ButtonLink>
       </div>
+
+      <div className="mt-4 flex-1">
+        <p className="text-xs font-semibold tracking-wide text-ink-500 uppercase">You have</p>
+        <ChipList items={recipe.matched_ingredients} tone="have" />
+        {recipe.missing_ingredients.length > 0 && (
+          <>
+            <p className="mt-3 text-xs font-semibold tracking-wide text-ink-500 uppercase">Missing</p>
+            <ChipList items={recipe.missing_ingredients} tone="missing" />
+          </>
+        )}
+        {recipe.assumed_staples.length > 0 && (
+          <p className="mt-3 text-xs text-ink-500">
+            Assumed in your pantry: {recipe.assumed_staples.join(', ')}
+          </p>
+        )}
+        {recipe.unrecognized_lines > 0 && (
+          <p className="mt-1 text-xs text-ink-500">
+            {recipe.unrecognized_lines} more ingredient{recipe.unrecognized_lines === 1 ? '' : 's'} couldn't be compared.
+          </p>
+        )}
+      </div>
+
+      <ButtonLink to={`/recipes/${encodeURIComponent(recipe.slug)}`} variant="secondary" size="sm" className="mt-5 self-start">
+        View recipe
+        <Icon name="arrowRight" className="h-4 w-4" />
+      </ButtonLink>
     </article>
   )
 }
