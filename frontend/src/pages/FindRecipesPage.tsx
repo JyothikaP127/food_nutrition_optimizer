@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { Link, useLocation, useSearchParams } from 'react-router'
 import { IngredientInput } from '../components/IngredientInput'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { Chip } from '../components/ui/Chip'
@@ -27,7 +27,8 @@ export default function FindRecipesPage() {
   const applied = parseRecipeSearch(searchParams)
 
   function applySearch(search: RecipeSearch) {
-    setSearchParams(toSearchParams(search))
+    // `focusResults` moves keyboard/screen-reader focus to the results once they load.
+    setSearchParams(toSearchParams(search), { state: { focusResults: true } })
   }
 
   return (
@@ -56,12 +57,13 @@ function SearchForm({ initial, onSubmit }: { initial: RecipeSearch; onSubmit: (s
   const [diets, setDiets] = useState<string[]>(initial.diets)
   const [maxTime, setMaxTime] = useState(initial.maxTime)
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const resultsRef = useRef<HTMLElement>(null)
 
   const pendingFilterCount = activeFilterCount({ ...EMPTY_SEARCH, cuisine, diets, maxTime })
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    onSubmit({ ingredients: list.commitDraft(), cuisine, diets, maxTime })
+    onSubmit({ ingredients: list.commitDraft(), cuisine, diets, maxTime, page: 1 })
   }
 
   function toggleDiet(diet: string) {
@@ -211,20 +213,28 @@ function SearchForm({ initial, onSubmit }: { initial: RecipeSearch; onSubmit: (s
         </div>
 
         {/* Results */}
-        <section aria-labelledby="results-heading">
+        <section id="search-results" ref={resultsRef} aria-labelledby="results-heading" tabIndex={-1} className="focus:outline-none">
           <h2 id="results-heading" className="sr-only">
             Results
           </h2>
-          <Results applied={initial} onExample={onSubmit} />
+          <Results applied={initial} onSearch={onSubmit} resultsRef={resultsRef} />
         </section>
       </div>
     </form>
   )
 }
 
-function Results({ applied, onExample }: { applied: RecipeSearch; onExample: (search: RecipeSearch) => void }) {
-  const [offset, setOffset] = useState(0)
-  const key = applied.ingredients.length ? `${toSearchParams(applied).toString()}&offset=${offset}` : null
+function Results({
+  applied,
+  onSearch,
+  resultsRef,
+}: {
+  applied: RecipeSearch
+  onSearch: (search: RecipeSearch) => void
+  resultsRef: RefObject<HTMLElement | null>
+}) {
+  const offset = (applied.page - 1) * PAGE_SIZE
+  const key = applied.ingredients.length ? toSearchParams(applied).toString() : null
   const { state, reload } = useApi(key, (signal) =>
     searchRecipes(
       {
@@ -239,6 +249,8 @@ function Results({ applied, onExample }: { applied: RecipeSearch; onExample: (se
     ),
   )
 
+  useFocusResultsAfterSearch(state.status === 'success' || state.status === 'error', resultsRef)
+
   if (applied.ingredients.length === 0) {
     return (
       <EmptyState
@@ -246,7 +258,7 @@ function Results({ applied, onExample }: { applied: RecipeSearch; onExample: (se
         title="Start with your ingredients"
         description="Add a few ingredients above and press Find recipes. You'll see which dishes you can cook and what you'd still need."
         actions={
-          <Button variant="secondary" onClick={() => onExample({ ...EMPTY_SEARCH, ingredients: ['onion', 'tomato', 'rice'] })}>
+          <Button variant="secondary" onClick={() => onSearch({ ...EMPTY_SEARCH, ingredients: ['onion', 'tomato', 'rice'] })}>
             Try an example search
           </Button>
         }
@@ -302,6 +314,17 @@ function Results({ applied, onExample }: { applied: RecipeSearch; onExample: (se
     )
   }
 
+  if (data.results.length === 0 && data.total > 0) {
+    return (
+      <EmptyState
+        icon="search"
+        title="This page is past the end of the results"
+        description={`There are ${data.total} matching recipes.`}
+        actions={<Button variant="secondary" onClick={() => onSearch({ ...applied, page: 1 })}>Go to the first page</Button>}
+      />
+    )
+  }
+
   if (data.results.length === 0) {
     return (
       <div className="space-y-6">
@@ -333,10 +356,13 @@ function Results({ applied, onExample }: { applied: RecipeSearch; onExample: (se
       </ul>
       {(data.offset > 0 || lastShown < data.total) && (
         <nav aria-label="Result pages" className="flex items-center justify-between">
-          <Button variant="secondary" size="sm" disabled={data.offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
+          <Button variant="secondary" size="sm" disabled={applied.page <= 1} onClick={() => onSearch({ ...applied, page: applied.page - 1 })}>
             <Icon name="chevronLeft" className="h-4 w-4" /> Previous
           </Button>
-          <Button variant="secondary" size="sm" disabled={lastShown >= data.total} onClick={() => setOffset(offset + PAGE_SIZE)}>
+          <span className="text-sm text-ink-600">
+            Page {applied.page} of {Math.max(1, Math.ceil(data.total / PAGE_SIZE))}
+          </span>
+          <Button variant="secondary" size="sm" disabled={lastShown >= data.total} onClick={() => onSearch({ ...applied, page: applied.page + 1 })}>
             Next <Icon name="chevronRight" className="h-4 w-4" />
           </Button>
         </nav>
@@ -426,4 +452,23 @@ function RecipeCard({ recipe }: { recipe: RecipeSummary }) {
       </ButtonLink>
     </article>
   )
+}
+
+/** After a search or page change started by the user, move focus to the results region once they load. */
+function useFocusResultsAfterSearch(ready: boolean, regionRef: RefObject<HTMLElement | null>) {
+  const location = useLocation()
+  const focusedFor = useRef<string | null>(null)
+  const wantsFocus = (location.state as { focusResults?: boolean } | null)?.focusResults === true
+  useEffect(() => {
+    if (!ready || !wantsFocus || focusedFor.current === location.key) return
+    // Use this page instance's own element (not a document lookup, which can find the outgoing copy
+    // during navigation) and wait a frame so the new results are painted before focusing. The location
+    // is only marked as handled once focus has actually been applied (the frame may be cancelled).
+    const frame = requestAnimationFrame(() => {
+      focusedFor.current = location.key
+      regionRef.current?.focus()
+      regionRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [ready, wantsFocus, location.key, regionRef])
 }

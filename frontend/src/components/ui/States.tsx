@@ -9,10 +9,13 @@ type StateProps = {
   actions?: ReactNode
   illustration?: ReactNode
   className?: string
+  /** Use 'h1' when the state replaces the whole page content (e.g. "Recipe not found"). */
+  headingLevel?: 'h1' | 'h2'
 }
 
 /** Friendly placeholder shown when a section has nothing to display yet. */
-export function EmptyState({ icon = 'basket', title, description, actions, illustration, className }: StateProps) {
+export function EmptyState({ icon = 'basket', title, description, actions, illustration, className, headingLevel = 'h2' }: StateProps) {
+  const Heading = headingLevel
   return (
     <div
       className={cn(
@@ -25,7 +28,7 @@ export function EmptyState({ icon = 'basket', title, description, actions, illus
           <Icon name={icon} className="h-7 w-7" />
         </span>
       )}
-      <h2 className="mt-5 font-display text-2xl font-semibold text-ink-900">{title}</h2>
+      <Heading className="mt-5 font-display text-2xl font-semibold text-ink-900">{title}</Heading>
       {description && <div className="mt-2 max-w-md text-ink-600">{description}</div>}
       {actions && <div className="mt-6 flex flex-wrap justify-center gap-3">{actions}</div>}
     </div>
@@ -33,7 +36,8 @@ export function EmptyState({ icon = 'basket', title, description, actions, illus
 }
 
 /** Error message with optional recovery actions. Announced to screen readers. */
-export function ErrorState({ title, description, actions, className }: Omit<StateProps, 'icon' | 'illustration'>) {
+export function ErrorState({ title, description, actions, className, headingLevel = 'h2' }: Omit<StateProps, 'icon' | 'illustration'>) {
+  const Heading = headingLevel
   return (
     <div
       role="alert"
@@ -45,7 +49,7 @@ export function ErrorState({ title, description, actions, className }: Omit<Stat
       <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white text-paprika-700">
         <Icon name="alert" className="h-7 w-7" />
       </span>
-      <h2 className="mt-5 font-display text-2xl font-semibold text-ink-900">{title}</h2>
+      <Heading className="mt-5 font-display text-2xl font-semibold text-ink-900">{title}</Heading>
       {description && <div className="mt-2 max-w-md text-ink-700">{description}</div>}
       {actions && <div className="mt-6 flex flex-wrap justify-center gap-3">{actions}</div>}
     </div>

@@ -19,9 +19,11 @@ export type RecipeSearch = {
   cuisine: string // '' means any cuisine
   diets: string[] // diet tag codes, e.g. "vegetarian"
   maxTime: string // '' means any time
+  page: number // 1-based results page, kept in the URL so back/forward move between pages
 }
 
-export const EMPTY_SEARCH: RecipeSearch = { ingredients: [], cuisine: '', diets: [], maxTime: '' }
+export const EMPTY_SEARCH: RecipeSearch = { ingredients: [], cuisine: '', diets: [], maxTime: '', page: 1 }
+const MAX_PAGE = 500
 
 /** Trim, lower-case and collapse whitespace so "  Red  Onion " and "red onion" match. */
 export function normalizeIngredient(raw: string): string {
@@ -50,7 +52,13 @@ export function parseRecipeSearch(params: URLSearchParams): RecipeSearch {
     cuisine: cuisine.length <= MAX_FILTER_LENGTH ? cuisine : '',
     diets: params.getAll('diet').filter((d) => d && d.length <= MAX_FILTER_LENGTH),
     maxTime: MAX_TIME_OPTIONS.some((o) => o.value === maxTime) ? maxTime : '',
+    page: parsePage(params.get('page')),
   }
+}
+
+function parsePage(raw: string | null): number {
+  const n = raw && /^\d+$/.test(raw) ? Number(raw) : 1
+  return n >= 1 && n <= MAX_PAGE ? n : 1
 }
 
 export function toSearchParams(search: RecipeSearch): URLSearchParams {
@@ -59,6 +67,7 @@ export function toSearchParams(search: RecipeSearch): URLSearchParams {
   if (search.cuisine) params.set('cuisine', search.cuisine)
   search.diets.forEach((d) => params.append('diet', d))
   if (search.maxTime) params.set('maxTime', search.maxTime)
+  if (search.page > 1) params.set('page', String(search.page))
   return params
 }
 

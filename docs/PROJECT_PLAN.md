@@ -51,10 +51,12 @@ Status: ✅ done · 🔄 in progress · ⏳ not started
   servings stepper, serving-size selector, in-memory weekly meal planner
 - No invented data: recipe/nutrition areas show labelled layout examples, "—" values or empty states
 
-### Phase 1b: Testing and tooling ⏳
-- Frontend tests (Vitest + React Testing Library) for IngredientInput, recipe-search URL helpers, the meal planner
-- Backend linting/formatting (Ruff) and type checking
-- Optional: GitHub repository + CI workflow running tests, lint and build on each push
+### Phase 1b: Testing and tooling 🔄
+- ✅ Frontend tests (Vitest + Testing Library): 42 tests in C2 (API client, `useApi`, ingredient input, navbar,
+  Home, Find Recipes, Recipe Details, Nutrition Explorer)
+- ⏳ Meal-planner component tests (with C5, when it becomes persistent)
+- ⏳ Backend linting/formatting (Ruff) and type checking (not part of the C2 scope as agreed; scheduled with C4)
+- Optional: CI workflow running tests, lint and build on each push
 
 ### Phase 2: Database and data layer ✅ (committed as `85e6d27`)
 Done (tested against a temporary PostgreSQL 18.6 instance):
@@ -104,7 +106,9 @@ database (no custom domain yet; the owner creates the cloud resources); water an
 Vitest + Testing Library for frontend tests (Playwright optional); the transcript is exported at the end of the project.
 - **C1** ✅ (awaiting review): Phase 3 fixes (optional-line qualification, fail-safe `ENVIRONMENT`, Render override
   refusal, bounded diet filters, recipe-view reset) and the pantry-staples rule
-- **C2** ⏳ Frontend test tooling (Vitest, Testing Library), backend lint (Ruff), full frontend review
+- **C2** ✅ (awaiting review): Vitest + Testing Library (42 tests), frontend review fixes (ingredient autocomplete,
+  page numbers in the URL, focus after search, readable single-paragraph instructions, h1 on the not-found page,
+  `useApi` stale-response fix). Backend lint (Ruff) moved to C4.
 - **C3** ⏳ Matching/parsing/catalogue/nutrition quality (catalogue v3, count units where USDA publishes weights, golden tests)
 - **C4** ⏳ Production preparation (Render config, deployment runbook, CORS, security headers, rate limiting)
 - **C5** ⏳ Accounts, persistent favorites and meal plans

@@ -42,8 +42,17 @@
   (cream / herb green / paprika / saffron / warm "ink" neutrals; Fraunces display + Plus Jakarta Sans body,
   loaded from Google Fonts with system-font fallbacks). Shared class strings for buttons, cards and inputs
   are in `src/lib/styles.ts`.
-- **State in the URL:** the recipe search (ingredients, cuisine, diets, max time) is encoded in query
-  parameters, so searches are linkable and survive reloads and the back button.
+- **State in the URL:** the recipe search (ingredients, cuisine, diets, max time, page) is encoded in query
+  parameters, so searches are linkable and survive reloads, and back/forward move between result pages.
+  After a search or page change started by the user, focus moves to the results region.
+- **Ingredient autocomplete:** `IngredientInput` (Home and Find Recipes) follows the ARIA combobox pattern and
+  suggests catalogue names and regional aliases from `/api/ingredients` (debounced). If the request fails,
+  typing still works.
+- **Data fetching:** all requests go through `src/lib/api.ts` (typed, user-safe error messages) and the
+  `useApi` hook (aborts superseded requests and ignores their late answers, retry via `reload()`).
+- **Tests:** Vitest + Testing Library in jsdom (`npm test`), configured in `vite.config.ts` (`test` block) with
+  `src/test/setup.ts`. Tests use mocked API responses shaped like the backend contracts (`src/test/fixtures.ts`)
+  and never call the network or use unapproved recipe data.
 - **No fake data:** features that depend on later phases show a labelled `PreviewNotice`, `EmptyState` or "—"
   values instead of invented recipes or nutrition numbers.
 - `src/lib/api.ts` is the single place that knows the API base URL. It reads `VITE_API_BASE_URL`

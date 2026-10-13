@@ -35,6 +35,7 @@ export default function RecipeDetailsPage() {
         <title>{notFound ? 'Recipe not found' : 'Recipe unavailable'} · Food Intelligence</title>
         {notFound ? (
           <EmptyState
+            headingLevel="h1"
             icon="utensils"
             title="Recipe not found"
             description="This recipe doesn't exist or isn't published."
@@ -42,6 +43,7 @@ export default function RecipeDetailsPage() {
           />
         ) : (
           <ErrorState
+            headingLevel="h1"
             title="We couldn't load this recipe"
             description={state.message}
             actions={<Button variant="primary" onClick={reload}>Try again</Button>}
@@ -116,6 +118,9 @@ function RecipeView({ recipe }: { recipe: RecipeDetail }) {
             </h2>
             {recipe.instructions.length === 0 ? (
               <p className="mt-4 text-ink-500">The source doesn't provide instructions for this recipe.</p>
+            ) : recipe.instructions.length === 1 ? (
+              // One undivided paragraph (the source has no step boundaries): don't present it as "step 1".
+              <p className="mt-4 max-w-prose leading-relaxed whitespace-pre-line text-ink-800">{recipe.instructions[0]}</p>
             ) : (
               <ol className="mt-5 space-y-5">
                 {recipe.instructions.map((step, i) => (

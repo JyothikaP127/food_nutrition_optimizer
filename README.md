@@ -188,8 +188,9 @@ cd backend
 .\.venv\Scripts\python -m alembic check      # models and migrations in sync
 cd ..
 
-# Frontend type-check + production build (output in frontend/dist)
+# Frontend unit/component tests (Vitest + Testing Library, mocked API), type-check + build, lint
 cd frontend
+npm test
 npm run build
 npm run lint
 cd ..

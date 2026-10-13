@@ -19,9 +19,13 @@ export function useApi<T>(key: string | null, request: (signal: AbortSignal) => 
     if (key === null) return
     const controller = new AbortController()
     request(controller.signal)
-      .then((data) => setState({ key, value: { status: 'success', data } }))
+      .then((data) => {
+        // A superseded request that still resolves must not overwrite the newer result.
+        if (controller.signal.aborted) return
+        setState({ key, value: { status: 'success', data } })
+      })
       .catch((error: unknown) => {
-        if (isAbortError(error)) return
+        if (controller.signal.aborted || isAbortError(error)) return
         const message = error instanceof Error ? error.message : 'Something went wrong.'
         const httpStatus = error instanceof ApiError ? error.status : null
         setState({ key, value: { status: 'error', message, httpStatus } })

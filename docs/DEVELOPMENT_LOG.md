@@ -457,3 +457,49 @@ Nothing implemented yet: no schema, no imports, no cloud resources.
   without `RENDER`: starts. No `.env` → `production`.
 - Public endpoints with default settings, for a real pending recipe: search total 0, detail 404, nutrition 404.
 - Frontend: no frontend tests exist yet (Vitest arrives in C2); `tsc` exit 0, lint exit 0, build OK.
+
+---
+
+## Session 11: 2026-10-13: Phase 3 + C1 committed; checkpoint C2 (frontend quality and tests)
+
+### Commit
+- Phase 3 + C1 staged as exactly 29 approved paths (list matched the working tree; staged-diff secret scan clean;
+  every intended item verified in the staged diff). Committed as **`3a09e46`** with the owner's exact one-line
+  message (so no Co-Authored-By trailer), pushed normally (`85e6d27..3a09e46`). `main` = `origin/main`.
+
+### C2 changes
+- **Test tooling:** Vitest 5.0.4, jsdom 30.1.2, Testing Library (react 16.3.3, dom 10.4.2, user-event 14.6.8,
+  jest-dom 7.0.1) as dev dependencies (`npm install`: 0 vulnerabilities). `test` block in `vite.config.ts`,
+  `src/test/setup.ts`, scripts `npm test` / `npm run test:watch`. Test helpers: `src/test/mockApi.ts` (fetch mock),
+  `src/test/fixtures.ts` (responses shaped like the backend schemas; titles prefixed "Fixture"), `src/test/render.tsx`.
+- **42 frontend tests** across 8 files: `api.ts`, `useApi`, `IngredientInput`, `Navbar`, Home, Find Recipes,
+  Recipe Details, Nutrition Explorer.
+- **Bugs found by the new tests or the browser review, and fixed:**
+  - `useApi`: a superseded request that resolved late could overwrite the newer result and leave the UI on
+    "loading". Results of aborted requests are now ignored.
+  - Focus after search worked in jsdom but not in Chrome: `document.getElementById` could reach the outgoing copy of
+    the results section during navigation. The page now uses a React ref and focuses on the next animation frame.
+    Verified in Chrome: focus moves after Next, Previous and a new search; a plain page load doesn't move focus.
+  - The recipe "not found" and "couldn't load" states had no `<h1>`. `EmptyState`/`ErrorState` gained a
+    `headingLevel` option.
+  - One test fixture produced an impossible API response (a null value marked "partial"); it now mirrors the backend.
+- **Features and review fixes:**
+  - Ingredient autocomplete (ARIA combobox, regional aliases, "no nutrition data yet" hint) in the shared
+    `IngredientInput`, so Home and Find Recipes both get it.
+  - Page numbers in the URL (`page=`), so back/forward work, with "Page x of y" and a "past the end" state.
+  - Single-paragraph instructions are shown as a paragraph, not as "step 1".
+  - Nutrition Explorer announces how many foods matched.
+
+### Browser review (Chrome, scripted DOM checks; Vite dev server plus a temporary local backend, stopped afterwards)
+- Every page (Home, Find Recipes empty/with results, Recipe Details, not-found, Nutrition Explorer, Favorites,
+  Meal Planner, 404) at 390, 768 and 1280 px: **no horizontal overflow**, exactly one `<h1>` (after the fix), no
+  heading-level skips, no unlabelled inputs/selects. Filters collapse behind a toggle at 390 and 768 px.
+- Pages with real data were checked with a temporary backend running local evaluation mode
+  (`ALLOW_UNAPPROVED_RECIPE_SOURCES=true` for that process only; `.env` unchanged).
+- Live: "jeera" suggests "cumin seeds (jeera)" and Enter adds it; page 2 → Back returns to page 1 with the same results.
+- **Not done:** visual screenshot review. The Chrome window was hidden and screenshots time out, so colour, spacing
+  and visual polish still need the owner's eyes.
+
+### Validation (all run)
+- Frontend: **42 passed** (8 files); `tsc` exit 0; oxlint exit 0; build OK.
+- Backend: **111 passed** against `food_intelligence_test`. Alembic: `0002 (head)`, no drift (no migration or import run).

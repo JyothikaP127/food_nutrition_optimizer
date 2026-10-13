@@ -84,6 +84,11 @@ export default function NutritionExplorerPage() {
               <p className="mt-4 text-ink-600">No USDA foods match "{query}". Try a simpler word, such as "rice" or "spinach".</p>
             )}
             {search.state.status === 'success' && search.state.data.length > 0 && (
+              <p role="status" className="mt-4 text-sm text-ink-600">
+                {search.state.data.length} matching USDA food{search.state.data.length === 1 ? '' : 's'}. Choose one to see its values.
+              </p>
+            )}
+            {search.state.status === 'success' && search.state.data.length > 0 && (
               <ul
                 className="mt-4 max-h-64 divide-y divide-ink-100 overflow-y-auto rounded-2xl border border-ink-100"
                 aria-label="Matching foods"
