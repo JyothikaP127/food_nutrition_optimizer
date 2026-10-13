@@ -56,12 +56,34 @@ Status: ✅ done · 🔄 in progress · ⏳ not started
 - Backend linting/formatting (Ruff) and type checking
 - Optional: GitHub repository + CI workflow running tests, lint and build on each push
 
-### Phase 2: Database ⏳
-- Install PostgreSQL locally (or run it in Docker)
-- SQLAlchemy models and session management; Alembic migrations
-- Core tables: `ingredients`, `recipes`, `recipe_ingredients`, `nutrition` (per recipe/serving)
-- Seed script with a starter recipe dataset (choose source; check licence)
-- Health endpoint extended with a database connectivity check (`/api/health/ready`)
+### Phase 2: Database and data layer 🔄
+Done (tested against a temporary PostgreSQL 18.6 instance):
+- ✅ PostgreSQL 18.6 installed by the user; idempotent local setup script (role `food_intelligence_app`,
+  databases `food_intelligence` and `food_intelligence_test`)
+- ✅ Settings with separate app / migration / test URLs; engine and session module; Neon pooled vs direct handling
+- ✅ SQLAlchemy models and Alembic migration `0001` (17 tables: sources and releases, units, nutrients, foods,
+  food nutrients, food portions, ingredients, aliases, ingredient→food mappings, recipes, ingredient lines,
+  instructions, cuisines, courses, diet tags)
+- ✅ USDA FoodData Central download (Foundation 2026-04-30, SR Legacy 2018-04) with checksums, and a re-runnable
+  importer (8,262 foods, 54,962 nutrient values, 14,636 portions) with documented energy and sugars rules
+- ✅ Recipe ingredient-line parser (no guessing) and publication-status rules (unapproved sources hidden)
+- ✅ Mendeley dataset: provenance investigated (see `docs/DATA_SOURCES.md`); local-only evaluation importer
+  (stores everything as `pending_review`)
+- ✅ Local databases created by the user. `food_intelligence` migrated to `0001` and the USDA data imported
+  (8,262 foods, 54,962 nutrient values, 14,636 portions; re-import verified idempotent)
+- ✅ `GET /api/health/ready`: 200 only if the database answers and the schema is at the Alembic head, otherwise 503
+
+- ✅ Migration `0002` (full precision for nutrient values, exact unit factors) applied locally; USDA re-imported with
+  pinned SHA-256 verification; 0 values differ from the published archives
+- ✅ Ingredient catalogue `indian-ingredients-v1`: 82 ingredients, 327 aliases, 65 verified USDA mappings, 17 unresolved
+- ✅ Parser fixes ("Cloves (Laung)", "Salt to taste", no crash on "1/0"); unapproved recipes can't be shown in staging either
+- ✅ Tests: 77 passed against `food_intelligence_test`
+
+Remaining (blockers for publishing recipes, not for starting Phase 3 locally):
+- ⏳ **Public recipe source.** Mendeley needs written permission from Archana's Kitchen. Alternative to
+  evaluate: IndicRecipeNutri's factual layer (CC BY-NC-SA 4.0, no instructions). Fallback: Wikibooks. See `docs/DATA_SOURCES.md`.
+- ⏳ Owner review of the 65 catalogue mappings; dal/curry leaves/jaggery/paneer need a defensible nutrition source
+- Later (Phases 5–6): users, favorites and meal-plan tables (design in `docs/ARCHITECTURE.md`)
 
 ### Phase 3: Ingredient-based recipe search ⏳
 - API: list/search ingredients (autocomplete); find recipes by ingredients, ranked by match percentage and missing ingredients

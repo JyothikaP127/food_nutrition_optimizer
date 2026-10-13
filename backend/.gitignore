@@ -23,3 +23,6 @@ htmlcov/
 
 # Logs
 *.log
+
+# Downloaded datasets (large, re-downloadable; checksums are recorded in the database and docs)
+data/raw/

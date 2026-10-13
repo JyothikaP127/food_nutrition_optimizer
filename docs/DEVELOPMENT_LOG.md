@@ -159,3 +159,195 @@ No chatbot, authentication, recipe matching, nutrition calculations, persistence
 
 ### Next
 - Phase 2 (database), or Phase 1b (tests/tooling) first. PostgreSQL still needs to be installed before Phase 2.
+
+---
+
+## Session 5: 2026-10-13: Phase 2 research (database and data sources), findings only
+
+**Goal:** Inspect the environment, research recipe/nutrition data sources, and propose a schema and plan.
+Nothing implemented yet: no schema, no imports, no cloud resources.
+
+### Environment (verified)
+- Git: `main` at `412aacd`, in sync with `origin/main` (github.com/JyothikaP127/food_nutrition_optimizer).
+  One uncommitted change that is not from Claude: `.vscode/settings.json` (`python.terminal.useEnvFile: true`).
+- PostgreSQL: **not installed** (no `psql`/`pg_ctl` on PATH, no `C:\Program Files\PostgreSQL`, no service, nothing on port 5432).
+- Docker: **not installed**. WSL is present with `Ubuntu-24.04` (WSL 2, stopped). Its contents weren't inspected.
+- Dev servers were running on :8000 and :5173 and were left untouched.
+- venv: SQLAlchemy 2.1.4, psycopg 3.3.6 (binary build, bundled libpq 18.0.4), Alembic **not installed**.
+  `app/config.py` has `database_url: str | None`, which isn't used anywhere yet. No models, engine or migrations exist.
+
+### Data sources (verified on 2026-10-13)
+- **USDA FoodData Central (FDC):** data are public domain under **CC0 1.0**, "No permission is needed";
+  suggested citation "U.S. Department of Agriculture, Agricultural Research Service. FoodData Central, 2019. fdc.nal.usda.gov."
+  Downloads (CSV/JSON): Foundation Foods 04/2026 (CSV 3.7 MB zipped / 32 MB unzipped); SR Legacy 04/2018, final
+  (CSV 6.7 MB / 54 MB); FNDDS 2021–2023, released 10/2024 (CSV 200 MB / 1.6 GB, JSON 3.7 MB / 64 MB); Branded 04/2026 (~3 GB unzipped).
+  API: free data.gov key, 1,000 requests/hour/IP (DEMO_KEY: 30/hour, 50/day).
+  `food_portion` gives `gram_weight` per household measure, so nutrient per portion = amount_per_100g × gram_weight / 100.
+- FDC coverage spot checks (API search): FNDDS has "Dal", "Dosa, plain", "Dosa, with filling", "Idli".
+  SR Legacy has "Lentils, pink or red, raw"; Foundation has "Rice, white, long grain, unenriched, raw".
+  A search for "curry leaves" returned only other leaves (drumstick, amaranth), so it's a coverage gap.
+- **Indian Food Composition Tables 2017 (NIN):** 528 foods, 151 components; published as a PDF/app;
+  copyright NIN/ICMR. No open data licence found. The GitHub CSV conversion (ifct2017) licenses its *code*
+  under AGPL-3.0/MIT and states no data permission from NIN.
+- **TheMealDB:** free test key "1" is for development; "you must become a supporter if releasing publicly".
+  `filter.php?a=India` returns **15** recipes (e.g. Dal fry, Matar Paneer, Lamb Biryani), none South Indian.
+  Measures are free text ("2-1/2 cups", "3 tbs"). No servings or time fields.
+- **"6000+ Indian Food Recipes" (Mendeley Data, K. Jain, 2020):** labelled **CC BY 4.0**; fields include
+  servings, prep/cook/total time, cuisine, course, diet, ingredients, instructions. It was "created using Archana's
+  Kitchen Website" (scraped), so the uploader's right to relicense that content is doubtful.
+- **Wikibooks Cookbook:** text under CC BY-SA. The Cuisine of India index links ~150 recipes, including South Indian.
+- RecipeNLG: site unreachable (DNS failure), licence not verified.
+- **Neon (docs):** use the **direct** (non-`-pooler`) connection for migrations/pg_dump, because PgBouncer transaction
+  mode breaks session state. Connection strings use `sslmode=require`. Free plan: 100 projects, 1 GB storage per
+  project, 100 CU-hours per project per month, 10 branches per project, scale-to-zero after 5 minutes (can't be disabled).
+
+### Pending decisions (user)
+- Which recipe source(s) to use, and how to set up local PostgreSQL (see the Session 5 report in the transcript).
+
+---
+
+## Session 6: 2026-10-13: Phase 2 implementation (database, migrations, USDA import)
+
+**Decisions (user):**
+- Mendeley Indian recipes dataset is the preferred primary *candidate*, for local evaluation only until rights are verified.
+- Wikibooks is a fallback; the user's own recipes are optional.
+- PostgreSQL 18.6 is installed on Windows.
+- USDA Foundation and SR Legacy downloads approved.
+
+### Environment
+- `postgresql-x64-18` service running (automatic start), PostgreSQL 18.6 accepting connections on :5432.
+  `psql` isn't on PATH in new shells (the user's PATH change was terminal-only); the full path
+  `C:\Program Files\PostgreSQL\18\bin\psql.exe` works.
+- Password authentication is required (`fe_sendauth: no password supplied`). `backend/.env` still holds the
+  `.env.example` placeholder, so the **local databases have not been created yet**. That needs the user's
+  passwords (see Next).
+- So the code could be built and tested, a **temporary PostgreSQL 18.6 instance** was run from the user's
+  binaries in Claude's scratch folder (port 55432, trust auth). It's separate from the user's service and was
+  deleted at the end of the session.
+- Alembic 1.20.0 installed into the existing venv (not recreated). `.vscode/settings.json` left untouched.
+
+### Built
+- `app/config.py`: `DATABASE_URL` (app), `MIGRATION_DATABASE_URL` (migrations/imports, falls back to the app URL),
+  `ALLOW_UNAPPROVED_RECIPE_SOURCES` (rejected in production), `.env` path now absolute.
+- `app/db.py`: engine and session; disables psycopg prepared statements for Neon `-pooler` hosts.
+- `app/models/`: 17 tables. Alembic `0001` generated, reviewed and tested for upgrade → downgrade → upgrade,
+  plus `alembic check` (no drift).
+- `backend/scripts/setup_local_db.sql`: idempotent role and database creation. Tested on the scratch server:
+  creates both databases on the first run and changes nothing on the second. The new-role password branch
+  needs a real terminal and wasn't exercised.
+- `app/importers/fdc.py` + `app/reference_data.py` + `app/nutrition_rules.py`: USDA importer and rules.
+- `app/recipes/parsing.py`, `app/recipes/visibility.py`, `app/importers/mendeley_recipes.py` (local-only, refuses
+  production or non-local targets, verifies the Mendeley-published SHA-256, stores `pending_review`).
+- `docs/DATA_SOURCES.md`: licences, checksums, coverage, rules, Mendeley provenance evidence and options.
+
+### Verified results
+- USDA downloads: Foundation 3,825,741 B, sha256 `70457ee9…dc655`; SR Legacy 6,074,592 B, sha256 `b8081729…e6fd0`.
+  Sizes match `Content-Length`; zip integrity OK. `backend/data/raw/` is git-ignored.
+- USDA import on the scratch DB (22 s): 469 + 7,793 foods, 54,962 nutrient values, 14,636 portions
+  (7,848 with a recognised unit). A second run gave identical counts (idempotent).
+- Data findings: Foundation reports energy as 1008 (135 foods), 2047 (347) or 2048 (312), and 91 foods have
+  none. Methods differ by a median of 2.2% and up to 25.8%. Sugar ids 1063/2000 swap meaning between datasets.
+  10 Foundation foods have negative carbohydrate-by-difference. The first import failed on a `>= 0` check;
+  the check was removed and values are stored as published.
+- Mendeley CSV downloaded (24,151,935 B) and its SHA-256 matches Mendeley's published hash. Archana's Kitchen
+  terms forbid copying or publication without written consent, so the dataset **can't be published** as is.
+  Evaluation import on the scratch DB (~100 s, run twice, idempotent): 6,871 recipes, 83,600 ingredient lines
+  (86.3% parsed, 5.2% partial, 8.5% unparsed), 1,473 South Indian-family recipes, 0 approved.
+- Tests: `pytest` = **38 passed, 13 skipped** without `TEST_DATABASE_URL`; **51 passed** against the scratch
+  `food_intelligence_test` (also as the non-superuser app role). A wrong `TEST_DATABASE_URL` makes the database
+  tests error out before connecting. No leftover test schemas.
+
+### Next
+1. User runs `backend\scripts\setup_local_db.sql` and puts the chosen password into `backend\.env`
+   (`DATABASE_URL`, `TEST_DATABASE_URL`).
+2. Then: `alembic upgrade head`, `python -m app.importers.fdc`, `pytest` against the real local test database.
+3. Decide the public recipe source (ask Archana's Kitchen for permission, and/or use Wikibooks).
+4. Remaining Phase 2: `/api/health/ready`, a curated ingredient list with verified FDC mappings.
+
+---
+
+## Session 7: 2026-10-13: Local database connected, USDA data imported, readiness endpoint
+
+### Password incident (resolved)
+- The user's first app-role password contained `@`. That split the URL in the wrong place: part of the password
+  was parsed as the host name, both connections failed, and Claude's diagnostic printed that host field. So a
+  password fragment appeared in the session transcript.
+- The safety check correctly rejected the test URL.
+- Fixes: `app/db.py` `assert_well_formed_url()` detects unencoded `@`, `:` or `/` and reports it **without echoing
+  any part of the URL**. The test-database guard and the Mendeley importer no longer print host names. A test
+  covers this.
+- The user changed the role password to an alphanumeric one and updated `backend/.env`. **When exporting this
+  session's transcript, the old fragment can be redacted** (it's no longer valid).
+
+### Verified (no hosts or URLs printed)
+- `DATABASE_URL`: role `food_intelligence_app` (not a superuser) → database `food_intelligence`, PostgreSQL 18.6, owner `food_intelligence_app`.
+- `TEST_DATABASE_URL`: same role → `food_intelligence_test`. The safety check passes: local host, exact test database
+  name, different from the app URL. `MIGRATION_DATABASE_URL` is not set, so it falls back to `DATABASE_URL`.
+
+### Done
+- `alembic upgrade head` on `food_intelligence` (it had no tables). Now at `0001 (head)` with 17 tables + `alembic_version`.
+  `alembic check`: no drift.
+- USDA import (checksums re-verified before import), 39 s:
+  - **sources 2 (both approved), releases 2, units 17, nutrients 10**
+  - **foods 8,262** (Foundation 469, SR Legacy 7,793), **food_nutrient 54,962**
+  - **food_portion 14,636** (7,848 with a recognised unit), recipes 0, ingredients 0
+  - A second import run left every count unchanged.
+- `GET /api/health/ready` (`app/api/health.py`): 200 `{"status":"ready","database":"ok","schema_revision":"0001",...}`
+  when the database answers and is at the Alembic head. Otherwise 503 with `not_configured`, `unavailable`,
+  `not_migrated` or `outdated`, and no connection details. All engines now use a 10 s connect timeout.
+- Live check on a temporary Uvicorn (port 8001, stopped afterwards): `/api/health` 200, `/api/health/ready` 200 against `food_intelligence`.
+
+### Test results
+- Backend `pytest`: **57 passed** (all database tests against `food_intelligence_test`; temporary schemas cleaned up,
+  `public` untouched). `alembic check` clean.
+- Frontend: `npm run lint` exit 0; `npm run build` OK; frontend files unchanged.
+
+### Remaining in Phase 2
+- Public recipe source: written permission from Archana's Kitchen for the Mendeley data, or an openly licensed
+  alternative. Mendeley stays `pending_review`, and nothing from it is in `food_intelligence`.
+- Curated ingredient list + aliases + *verified* ingredient→FDC mappings for common Indian ingredients.
+- Then Phase 3 (recipe search API) and Phase 4 (nutrition calculation).
+
+---
+
+## Session 8: 2026-10-13: Pre-commit fixes, ingredient catalogue, parser review
+
+### Review fixes (approved as "Option A")
+- **Migration `0002`** (`alembic/versions/20261013_0002_widen_numeric_precision.py`): widens
+  `food_nutrient.amount_per_100g` to unscaled `NUMERIC` and unit factors to `NUMERIC(24,15)`. Only type changes; no
+  drop, truncate or delete. Read-only preflight beforehand: revision 0001, no dependent views, 525 Foundation values
+  rounded by 0001, checksums OK.
+- **Applied to local `food_intelligence`** (now `0002 (head)`). USDA re-imported with the pinned SHA-256 check (47 s).
+  Afterwards **0 stored values differ from the published archives**, `tsp`/`tbsp`/`fl_oz` are exact, and counts are unchanged
+  (8,262 / 54,962 / 14,636). A third import changed nothing (idempotent).
+- **USDA checksum verification:** expected hashes pinned in `DATASETS`, checked before parsing; `--file` is verified
+  too; `--allow-unverified-checksum` is opt-in and recorded as `<version>-unverified`.
+- **Docs:** production is populated only by migrations and approved importers, never by restoring a local dump.
+
+### Ingredient catalogue
+- `app/ingredient_catalog.py` (`indian-ingredients-v1`) and `app/importers/ingredients.py`: **82 ingredients,
+  327 aliases, 65 verified USDA mappings, 17 unresolved**. Exact FDC descriptions are pinned and checked at load. The
+  ambiguous aliases "pepper", "coconut", "dhania", "cottage cheese" and "lime juice" were removed before loading.
+- Loaded into `food_intelligence`: dry run with rollback first, then two identical runs.
+- The owner should review the mappings (they were prepared with assistant help from FDC searches).
+
+### Parser, nutrition rules, visibility review
+- Fixed: `"2 Cloves (Laung)"` read as unit "clove" (424 Mendeley lines affected); `"Salt to taste"` without a dash;
+  a zero-denominator fraction raised `ZeroDivisionError` and could abort a whole import.
+  Mendeley parse rates are still 86.3 / 5.2 / 8.5%.
+- Fixed: `ALLOW_UNAPPROVED_RECIPE_SOURCES=true` was accepted in `staging`; it's now only allowed in development/test.
+- Nutrition rules (energy priority, sugars per source) reviewed with no change. Visibility query reviewed: no code path
+  lists recipes without it yet; Phase 3 endpoints must use `visible_recipes()`.
+
+### Recipe rights
+- No new evidence of permission for the Mendeley data; it stays `pending_review` (and no recipes exist in `food_intelligence`).
+- Alternatives checked: see `docs/DATA_SOURCES.md` §5. Most promising: **IndicRecipeNutri** (factual fields only, CC BY-NC-SA 4.0).
+
+### Tests
+- Backend `pytest`: **77 passed** against `food_intelligence_test` (53 passed + 24 skipped without a test database);
+  the test database was left clean.
+- Alembic: `food_intelligence` at `0002 (head)`, `alembic check` reports no drift.
+- `food_intelligence` (read-only check): 8,262 foods, 54,962 nutrient values, 14,636 portions, 82 ingredients,
+  327 aliases, 65 verified mappings (0 other), 0 recipe sources, 0 recipes, 0 publicly visible recipes.
+- `GET /api/health/ready`: 200 `{"status":"ready","database":"ok","schema_revision":"0002","expected_revision":"0002"}`.
+- Frontend: lint exit 0, build OK (no frontend changes in Phase 2).

@@ -63,15 +63,58 @@
 - Served by **Uvicorn** (ASGI).
 
 ### Database
-- **PostgreSQL**, accessed with SQLAlchemy 2 and the psycopg 3 driver
-  (`postgresql+psycopg://...` URLs). Schema changes will be managed with Alembic migrations.
-- Not connected yet (Phase 2). `DATABASE_URL` is already part of the settings.
+- **PostgreSQL 18**, accessed with SQLAlchemy 2.1 (typed ORM models in `app/models/`) and psycopg 3
+  (`postgresql+psycopg://` URLs). Schema changes go through **Alembic** (`backend/alembic/`; revisions `0001` initial schema, `0002` precision widening).
+- **Connections** (`app/db.py`, `app/config.py`):
+  - `DATABASE_URL` is used by the running app. On Neon, use the **pooled** (`-pooler`) string. For pooled hosts,
+    psycopg's automatic prepared statements are disabled as a PgBouncer precaution.
+  - `MIGRATION_DATABASE_URL` is used by Alembic and bulk importers (falls back to `DATABASE_URL`). On Neon, use the
+    **direct** string: Neon's docs say migrations must not run through PgBouncer transaction pooling.
+  - `TEST_DATABASE_URL` is used only by pytest. It must be a local database named `food_intelligence_test`,
+    different from the other two. Each test run migrates its own temporary schema and drops only that schema.
+- **Local roles:** `backend/scripts/setup_local_db.sql` creates a non-superuser `food_intelligence_app` that owns
+  `food_intelligence` and `food_intelligence_test`. The app never needs superuser rights.
+- **Schema (17 tables)**, see `docs/DATA_SOURCES.md` for data provenance:
+
+```
+data_source ──< data_source_release (version, file, size, sha256)
+     │                 │
+     ├──< food >───────┘ (source_food_id = FDC fdc_id)
+     │      ├──< food_nutrient  (amount_per_100g, as published; missing = no row) >── nutrient (per FDC nutrient id)
+     │      └──< food_portion   (household measure → gram_weight; unit only if unambiguous) >── unit
+     │
+     └──< recipe (source_recipe_id, source_url, attribution_text, publication_status, servings, times)
+            ├──< recipe_instruction (step_number, text)
+            ├──< recipe_ingredient  (original_text ALWAYS kept; quantity/quantity_max, unit, preparation,
+            │                        parse_status; grams only with grams_method mass_unit|fdc_portion)
+            │          >── ingredient ──< ingredient_alias
+            │                    └──< ingredient_food_mapping (proposed|verified|rejected, rationale) >── food
+            ├──< recipe_diet_tag (basis: source|derived) >── diet_tag
+            ├── cuisine (self-parent: Kerala → South Indian → Indian)
+            └── course
+```
+
+- **Integrity rules in the database:**
+  - grams require a method, and `fdc_portion` requires a portion reference
+  - quantity ranges must be valid
+  - mass units have an exact gram factor; volume units never do
+  - at most one *verified* food per ingredient
+  - names are normalised
+  - publication status is limited to approved / pending_review / excluded
+- **Traceability for nutrition (Phase 4):** recipe_ingredient → ingredient → verified ingredient_food_mapping →
+  food → food_nutrient → data_source_release. Only `verified` mappings will be used.
+- **Later phases** (designed, not built): `app_user`, `favorite (user, recipe)`, `meal_plan (user, week_start)`,
+  `meal_plan_entry (date, slot breakfast|lunch|dinner|snacks, recipe_id or free text, servings)`, and a cached
+  `recipe_nutrition` with coverage figures.
 
 ## API conventions
 - JSON over HTTP, prefix `/api`, plural resource nouns (e.g. `/api/recipes`, `/api/ingredients`).
 - Pydantic models define every request/response, so OpenAPI docs are generated automatically.
-- `GET /api/health`: liveness check (no external dependencies). Phase 2 will add a readiness check
-  that also verifies the database.
+- `GET /api/health`: liveness check (no external dependencies); used by the frontend's status indicator.
+- `GET /api/health/ready`: readiness check for deploy probes. Returns 200 only when the database answers and its
+  `alembic_version` equals the newest migration shipped with the code; otherwise 503 with `database` set to
+  `not_configured`, `unavailable`, `not_migrated` or `outdated`. No hosts, URLs or error text are ever returned.
+  Database connections use a 10-second connect timeout.
 
 ## Configuration
 
@@ -79,7 +122,10 @@
 |---|---|---|
 | `APP_NAME`, `ENVIRONMENT`, `DEBUG` | backend | Basic app metadata/behaviour |
 | `CORS_ORIGINS` | backend | Comma-separated browser origins allowed to call the API |
-| `DATABASE_URL` | backend | PostgreSQL connection string (secret) |
+| `DATABASE_URL` | backend | App connection (secret). Neon: pooled string |
+| `MIGRATION_DATABASE_URL` | backend | Migrations and imports (secret). Neon: direct string. Optional locally |
+| `TEST_DATABASE_URL` | backend tests | Local `food_intelligence_test` only; never in production |
+| `ALLOW_UNAPPROVED_RECIPE_SOURCES` | backend | Show `pending_review` recipes for local evaluation; rejected unless `ENVIRONMENT` is development or test |
 | `VITE_API_BASE_URL` | frontend (build time) | API origin if not same-origin |
 | `VITE_DEV_PROXY_TARGET` | frontend (dev only) | Where the dev server proxies `/api` |
 
@@ -93,7 +139,12 @@ The structure was chosen so that production differs from development only in con
    (or Gunicorn with Uvicorn workers) in a container or as a system service, with production env vars.
 3. **Reverse proxy** on one domain: `/` → static frontend, `/api/` → backend. Same origin means no CORS,
    one TLS certificate, and it works the same on the internet or an intranet hostname.
-4. **PostgreSQL**: managed service or a container with a persistent volume and backups.
+4. **PostgreSQL**: a dedicated **Neon** project (`food-intelligence`), separate from every other project. The app
+   uses the pooled string as `DATABASE_URL`, and Render's pre-deploy step runs `alembic upgrade head` with the
+   direct string as `MIGRATION_DATABASE_URL`. USDA data is imported with the same checksum-verified importer.
+   **Production is populated only by migrations + approved, verified imports, never by restoring a local
+   database dump**, which could contain unapproved (e.g. Mendeley) recipe data. See `docs/DATA_SOURCES.md`.
+   Free plan (verified 2026-10-13): 1 GB per project, scale-to-zero after 5 minutes. Not created yet.
 5. **Secrets** are injected as environment variables by the host or container platform, never baked into images.
 
 Planned artefacts: `backend/Dockerfile`, `frontend/Dockerfile` (multi-stage: Node build → Nginx),
@@ -117,3 +168,12 @@ Planned artefacts: `backend/Dockerfile`, `frontend/Dockerfile` (multi-stage: Nod
 | D12 | Placeholder content is always labelled (`PreviewNotice`, "Layout example", "—") | Never present invented recipes or nutrition values as real |
 | D13 | No chatbot code or placeholder in this repo | A shared chatbot is developed separately for three projects and integrated later |
 | D14 | Desktop nav from 1024 px (`lg`); menu button below | At 768 px the five links didn't fit on one line (found in testing) |
+| D15 | Separate app / migration / test database URLs | Neon needs pooled vs direct connections; tests must never reach real data |
+| D16 | Nutrients stored per FDC nutrient id, per 100 g, exactly as published; selection rules live in code | Energy methods differ by up to 25.8%; FDC sugar ids mean different things per dataset; negative carb-by-difference values exist |
+| D17 | Grams derived only by `mass_unit` (exact factor) or `fdc_portion` (published gram weight for a verified food) | No guessed densities; every gram value is explainable |
+| D18 | Every source and recipe has a publication status; public queries go through `app/recipes/visibility.py` | The Mendeley dataset's rights are unresolved and must stay out of production |
+| D19 | Production database: a new, separate Neon project `food-intelligence`; Render backend env vars | Isolation from the user's other projects and their credentials |
+| D20 | Nutrient amounts in unscaled `NUMERIC`; unit factors `NUMERIC(24,15)` (migration `0002`) | Foundation Foods publishes up to 8 decimals; exact unit definitions need 11 |
+| D21 | USDA archive SHA-256 values pinned and checked before import; opt-out only via `--allow-unverified-checksum` (recorded as `-unverified`) | A swapped or corrupted file must never silently replace verified data |
+| D22 | Production filled only by migrations + approved importers, never from a local dump | Local databases may hold unapproved recipe data |
+| D23 | Ingredient→food mappings come from a reviewed catalogue in code (`app/ingredient_catalog.py`) with pinned FDC descriptions; uncertain ones stay unresolved | Mappings are reviewable in Git, re-loadable, and can't silently point at the wrong food |

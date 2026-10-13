@@ -10,9 +10,9 @@ A full-stack web application to help people cook with what they already have. Wh
 A food-assistant chatbot will be developed separately as a shared component for several projects and
 integrated later. It is intentionally **not** part of this codebase yet.
 
-> **Current status: Phase 1, frontend layout and navigation, done.** All pages, routing and the
-> design system are in place. Recipe matching, nutrition data, accounts and saving are not
-> connected yet; those pages show clearly labelled previews or empty states. See
+> **Current status: Phase 2 (database and data layer) in progress.** The frontend layout (Phase 1) is
+> done. The PostgreSQL schema, Alembic migrations and the USDA nutrition importer are built and tested.
+> The frontend doesn't use the database yet. See
 > [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md) for the roadmap and
 > [`docs/DEVELOPMENT_LOG.md`](docs/DEVELOPMENT_LOG.md) for progress.
 
@@ -22,7 +22,7 @@ integrated later. It is intentionally **not** part of this codebase yet.
 |-----------|------------------------------------------------------------------|
 | Frontend  | React 19, TypeScript, Vite 8, Tailwind CSS 4 (`@tailwindcss/vite`), React Router 8 |
 | Backend   | Python 3.11, FastAPI, Uvicorn, Pydantic Settings                 |
-| Database  | PostgreSQL (SQLAlchemy 2 + psycopg 3), connected from Phase 2    |
+| Database  | PostgreSQL 18 (local) / Neon (production), SQLAlchemy 2, psycopg 3, Alembic |
 | Testing   | pytest + FastAPI TestClient / httpx2 (backend)                   |
 
 ## Repository layout
@@ -33,8 +33,17 @@ integrated later. It is intentionally **not** part of this codebase yet.
 │   ├── app/
 │   │   ├── main.py       App factory, CORS, router registration
 │   │   ├── config.py     Settings loaded from environment / .env
+│   │   ├── db.py         Engine/session (app URL vs migration URL)
+│   │   ├── models/       SQLAlchemy models (sources, nutrition, ingredients, recipes)
+│   │   ├── importers/    fdc.py (USDA), mendeley_recipes.py (local evaluation only)
+│   │   ├── recipes/      Ingredient-line parser, publication (visibility) rules
+│   │   ├── reference_data.py  Units, nutrients, USDA source records
+│   │   ├── nutrition_rules.py Documented energy/sugars selection rules
 │   │   └── api/health.py GET /api/health
-│   ├── tests/            pytest tests
+│   ├── alembic/          Database migrations (alembic.ini in backend/)
+│   ├── scripts/setup_local_db.sql  One-time local role + database creation
+│   ├── data/raw/         Downloaded datasets (git-ignored)
+│   ├── tests/            pytest tests (DB tests use TEST_DATABASE_URL only)
 │   ├── requirements.txt  Runtime dependencies
 │   ├── requirements-dev.txt  + test dependencies
 │   └── .env.example      Template for backend/.env
@@ -47,7 +56,7 @@ integrated later. It is intentionally **not** part of this codebase yet.
 │   ├── src/index.css     Tailwind import + design tokens (colours, fonts)
 │   ├── vite.config.ts    Tailwind plugin + /api dev proxy
 │   └── .env.example      Template for frontend/.env.local
-├── docs/                 Project plan, architecture, development log
+├── docs/                 Project plan, architecture, data sources, development log
 ├── sessions/             Exported Claude Code transcripts (one folder per session)
 ├── scripts/              Helper scripts (transcript → HTML converter)
 └── tests/                Future end-to-end / integration tests
@@ -58,7 +67,7 @@ integrated later. It is intentionally **not** part of this codebase yet.
 - **Node.js** 22.22+ (required by React Router 8; developed with Node 24) and npm
 - **Python** 3.11+
 - **Git**
-- **PostgreSQL** 15+ (not needed yet; required from Phase 2)
+- **PostgreSQL** 18 (developed with 18.6). Its `bin` folder needs to be on PATH for `psql`, or call it by full path.
 
 ## First-time setup
 
@@ -70,9 +79,44 @@ Run these from the project root in a VS Code PowerShell terminal.
 cd backend
 python -m venv .venv                       # skip if .venv already exists
 .\.venv\Scripts\python -m pip install -r requirements-dev.txt
-Copy-Item .env.example .env                # then edit .env if needed
+Copy-Item .env.example .env                # then edit .env (see "Database" below)
 cd ..
 ```
+
+### Database (local PostgreSQL)
+
+1. Create the app role and the two local databases. This is safe to re-run; it never drops anything.
+   It asks for the `postgres` password, then for a new password for `food_intelligence_app`.
+   Use letters and digits only.
+   ```powershell
+   & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -h localhost -U postgres -d postgres -f backend\scripts\setup_local_db.sql
+   ```
+2. In `backend\.env`, put that password into `DATABASE_URL` and `TEST_DATABASE_URL` (see `.env.example`).
+3. Create the tables and import USDA nutrition data. The raw files must be in `backend\data\raw\usda_fdc\`;
+   see `docs/DATA_SOURCES.md` for the URLs and checksums.
+   ```powershell
+   cd backend
+   .\.venv\Scripts\python -m alembic upgrade head
+   .\.venv\Scripts\python -m app.importers.fdc          # ~40 s; safe to re-run; verifies each archive's SHA-256 first
+   .\.venv\Scripts\python -m app.importers.ingredients  # curated Indian ingredient list + verified USDA mappings
+   cd ..
+   ```
+4. Optional, **local evaluation only**: the Mendeley Indian recipes dataset. Its rights are unresolved,
+   so it's stored as `pending_review` and never shown unless `ALLOW_UNAPPROVED_RECIPE_SOURCES=true`.
+   ```powershell
+   cd backend
+   .\.venv\Scripts\python -m app.importers.mendeley_recipes   # ~100 s; refuses non-local or production targets
+   cd ..
+   ```
+
+| Database | Used by | Configured in |
+|---|---|---|
+| `food_intelligence` (local) | the app, migrations, importers | `DATABASE_URL` (+ optional `MIGRATION_DATABASE_URL`) |
+| `food_intelligence_test` (local) | pytest only | `TEST_DATABASE_URL` |
+| Neon project `food-intelligence` (later) | production | Render env vars: pooled `DATABASE_URL`, direct `MIGRATION_DATABASE_URL` |
+
+Production is populated only by `alembic upgrade head` and the checksum-verified USDA importer. **Never** restore
+a local database dump there: local databases may contain unapproved recipe data (see `docs/DATA_SOURCES.md`).
 
 > If you'd rather "activate" the venv (`.\.venv\Scripts\Activate.ps1`) and PowerShell blocks
 > scripts, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once. The commands in this
@@ -109,11 +153,14 @@ npm run dev
 
 1. Open http://localhost:8000/api/health. You should see
    `{"status":"ok","service":"Food Intelligence API","version":"0.1.0","environment":"development"}`.
-2. Open http://localhost:8000/api/docs to see the interactive API documentation (Swagger UI).
-3. Open http://localhost:5173. The footer's **Status** column should say "All services online".
+2. Open http://localhost:8000/api/health/ready. With the database migrated you should see
+   `{"status":"ready","database":"ok","schema_revision":"0002","expected_revision":"0002"}` (HTTP 200).
+   If the database is unreachable, unconfigured or not migrated, it returns HTTP 503 with the reason.
+3. Open http://localhost:8000/api/docs to see the interactive API documentation (Swagger UI).
+4. Open http://localhost:5173. The footer's **Status** column should say "All services online".
    If you stop the backend and reload, it shows "Service unavailable" with a Retry button, which
    proves the page really calls the API.
-4. Click through the pages in the navigation bar:
+5. Click through the pages in the navigation bar:
 
    | URL | Page |
    |---|---|
@@ -128,9 +175,10 @@ npm run dev
 ## Tests and builds
 
 ```powershell
-# Backend tests
+# Backend tests. Database tests run only if TEST_DATABASE_URL is set; otherwise they are skipped.
 cd backend
 .\.venv\Scripts\python -m pytest -v
+.\.venv\Scripts\python -m alembic check      # models and migrations in sync
 cd ..
 
 # Frontend type-check + production build (output in frontend/dist)
