@@ -118,7 +118,10 @@ Vitest + Testing Library for frontend tests (Playwright optional); the transcrip
   production settings (TLS database URL, no debug, explicit https CORS); security headers (API and static site CSP);
   in-process rate limiting (429), request-size limits (413/414); redacted JSON logs and safe error responses; Ruff;
   production-mode smoke test and a browser CSP check. **Not deployed**: the owner creates Neon/Render (DEPLOYMENT.md).
-- **C5** ⏳ Accounts, persistent favorites and meal plans
+- **C5** ✅ (awaiting review): email/password accounts (Argon2id, httpOnly server-side sessions, CSRF token + Origin
+  check, generic errors, rate limits, account deletion), migration `0003` (additive), persistent favorites and meal
+  plans with ownership and visibility checks, sign-in/register/account pages, favorites and planner on the API.
+  Verified in a browser end to end (local). Not deployed.
 - **C6** ⏳ Recipe sources: document the Archana's Kitchen permission and review publication status; Wikibooks importer
 - **C7** ⏳ Deployment with the owner, final documentation and handover
 
@@ -127,13 +130,15 @@ Vitest + Testing Library for frontend tests (Playwright optional); the transcrip
 - Owner review of catalogue mappings (C3 proposals: `docs/CATALOG_REVIEW.md`); defensible sources for the unresolved
   Indian staples (dals, curry leaves, paneer, jaggery…), which block complete recipe totals
 
-### Phase 5: User accounts ⏳
-- Registration/login (hashed passwords, JWT or secure session cookies)
-- Protected routes in frontend and backend
+### Phase 5: User accounts ✅ (C5)
+- ✅ Registration/login/logout/account deletion: Argon2id, server-side sessions in httpOnly cookies, CSRF protection
+- ✅ Account-only pages and API endpoints; the backend is authoritative
+- ⏳ Optional later: password change/reset (needs an email service; not in scope)
 
-### Phase 6: Favourites and meal plans ⏳
-- Save/unsave favourite recipes
-- Weekly meal planner (assign recipes to days/meals) with daily nutrition totals
+### Phase 6: Favourites and meal plans 🔄
+- ✅ Save/unsave favourite recipes (C5)
+- ✅ Weekly meal planner with notes, saved recipes and servings, persisted per account (C5)
+- ⏳ Daily nutrition totals for planned meals: deferred until recipe nutrition is complete enough (Phase 4)
 - Optional: shopping list generated from a meal plan
 
 ### Phase 7: Shared chatbot integration ⏳

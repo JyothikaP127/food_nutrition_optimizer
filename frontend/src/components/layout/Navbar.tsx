@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NavLink, useLocation } from 'react-router'
+import { useAuth } from '../../lib/authContext'
 import { cn } from '../../lib/styles'
 import { Container } from '../ui/Container'
 import { Icon } from '../ui/Icon'
@@ -9,6 +10,11 @@ import { NAV_ITEMS } from './navigation'
 export function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false)
   const location = useLocation()
+  const { state: auth } = useAuth()
+  const account =
+    auth.status === 'signedIn'
+      ? { to: '/account', label: 'Account', title: `Signed in as ${auth.email}` }
+      : { to: '/sign-in', label: 'Sign in', title: undefined }
 
   // Close the mobile menu whenever the route changes.
   const [lastPath, setLastPath] = useState(location.pathname)
@@ -49,6 +55,23 @@ export function Navbar() {
                 </NavLink>
               </li>
             ))}
+            {auth.status !== 'loading' && (
+              <li className="ml-2 border-l border-cream-300 pl-3">
+                <NavLink
+                  to={account.to}
+                  title={account.title}
+                  className={({ isActive }) =>
+                    cn(
+                      'flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold whitespace-nowrap transition-colors',
+                      isActive ? 'bg-herb-800 text-white' : 'text-herb-800 ring-1 ring-herb-200 hover:bg-herb-50',
+                    )
+                  }
+                >
+                  <Icon name="users" className="h-4 w-4" />
+                  {account.label}
+                </NavLink>
+              </li>
+            )}
           </ul>
         </nav>
 
@@ -85,6 +108,22 @@ export function Navbar() {
                   </NavLink>
                 </li>
               ))}
+              {auth.status !== 'loading' && (
+                <li className="mt-1 border-t border-cream-200 pt-2">
+                  <NavLink
+                    to={account.to}
+                    className={({ isActive }) =>
+                      cn(
+                        'flex items-center gap-3 rounded-xl px-3 py-3 font-semibold',
+                        isActive ? 'bg-herb-800 text-white' : 'text-ink-800 hover:bg-herb-50',
+                      )
+                    }
+                  >
+                    <Icon name="users" />
+                    {account.label}
+                  </NavLink>
+                </li>
+              )}
             </ul>
           </Container>
         </nav>

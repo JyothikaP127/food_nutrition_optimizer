@@ -5,7 +5,8 @@ never from source code. See `.env.example` for the available variables.
 
 Deployed environments (ENVIRONMENT=staging or production, the default) are validated at startup and refuse to
 start with unsafe or missing settings: no DATABASE_URL, a database URL without TLS, DEBUG on, a wildcard or
-plain-http CORS origin, TEST_DATABASE_URL present, or unapproved recipe sources enabled. Error messages name the
+plain-http CORS origin, TEST_DATABASE_URL present, unapproved recipe sources enabled, session cookies without
+`Secure`, or no explicit https:// CSRF_TRUSTED_ORIGINS. Error messages name the
 setting and the fix, never its value.
 """
 
@@ -89,6 +90,15 @@ class Settings(BaseSettings):
     max_request_body_bytes: int = Field(default=64 * 1024, ge=1024, le=10 * 1024 * 1024)
     max_url_length: int = Field(default=2048, ge=256, le=16384)
 
+    # --- Accounts (C5; app/auth) -----------------------------------------------------------------------------
+    # Absolute session lifetime. Sessions are also revocable (logout, account deletion).
+    session_ttl_hours: int = Field(default=14 * 24, ge=1, le=90 * 24)
+    # None = automatic: Secure when deployed (HTTPS), not Secure locally (http://localhost). Deployed + false is refused.
+    session_cookie_secure: bool | None = None
+    # Browser origins allowed to send state-changing requests (POST/PUT/DELETE), checked against Origin/Referer.
+    # The API's own origin is always allowed. Deployed: the frontend's https:// URL, set explicitly.
+    csrf_trusted_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
     # --- Logging ---------------------------------------------------------------------------------------------
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_format: Literal["json", "text"] = "json"
@@ -105,6 +115,17 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
         return value
+
+    @field_validator("csrf_trusted_origins", mode="before")
+    @classmethod
+    def split_csrf_origins(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [origin.strip().rstrip("/") for origin in value.split(",") if origin.strip()]
+        return value
+
+    @property
+    def cookie_secure(self) -> bool:
+        return self.deployed if self.session_cookie_secure is None else self.session_cookie_secure
 
     @field_validator("pantry_staples", mode="before")
     @classmethod
@@ -150,6 +171,12 @@ class Settings(BaseSettings):
             if origin == "*" or not origin.startswith("https://") or "localhost" in origin or "127.0.0.1" in origin:
                 problems.append("CORS_ORIGINS may only list https:// frontend origins (no '*', http or localhost)")
                 break
+        if self.session_cookie_secure is False:
+            problems.append("SESSION_COOKIE_SECURE must not be false (session cookies need HTTPS)")
+        if "csrf_trusted_origins" not in self.model_fields_set or not self.csrf_trusted_origins:
+            problems.append("CSRF_TRUSTED_ORIGINS must be set explicitly to the frontend's https:// URL")
+        elif any(not o.startswith("https://") or "localhost" in o or "127.0.0.1" in o or o == "*" for o in self.csrf_trusted_origins):
+            problems.append("CSRF_TRUSTED_ORIGINS may only list https:// frontend origins (no '*', http or localhost)")
         if os.environ.get("TEST_DATABASE_URL"):
             problems.append("TEST_DATABASE_URL must not be set outside local development")
         if self.log_level == "DEBUG":

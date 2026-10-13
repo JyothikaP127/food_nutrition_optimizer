@@ -50,7 +50,8 @@ def test_blueprint_backend_environment_is_a_valid_production_configuration() -> 
     settings = Settings(_env_file=None, database_url=FAKE_NEON, **values)  # type: ignore[call-arg]
     assert settings.environment == "production" and settings.deployed
     assert settings.cors_origins == [] and not settings.allow_unapproved_recipe_sources
-    assert settings.trusted_proxy_hops == 1
+    assert settings.trusted_proxy_hops == 1 and settings.cookie_secure
+    assert settings.csrf_trusted_origins == [f"https://{SITE['name']}.onrender.com"]  # the static site's default URL
 
 
 def test_static_site_routes_and_build() -> None:

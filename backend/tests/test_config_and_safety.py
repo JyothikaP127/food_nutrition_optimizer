@@ -22,6 +22,7 @@ def production(**kwargs: object) -> Settings:
     """A minimal VALID production configuration (fake Neon URL; nothing connects to it)."""
     kwargs.setdefault("database_url", NEON_POOLED)
     kwargs.setdefault("cors_origins", "https://food-intelligence.onrender.com")
+    kwargs.setdefault("csrf_trusted_origins", "https://food-intelligence.onrender.com")
     kwargs.setdefault("environment", "production")
     return settings(**kwargs)
 
@@ -147,6 +148,10 @@ def test_valid_production_configuration_loads() -> None:
         ({"cors_origins": "*"}, "CORS_ORIGINS may only list https://"),
         ({"cors_origins": "http://localhost:5173"}, "CORS_ORIGINS may only list https://"),
         ({"log_level": "DEBUG"}, "LOG_LEVEL=DEBUG"),
+        ({"session_cookie_secure": False}, "SESSION_COOKIE_SECURE must not be false"),
+        ({"csrf_trusted_origins": "http://food.example"}, "CSRF_TRUSTED_ORIGINS may only list https://"),
+        ({"csrf_trusted_origins": "*"}, "CSRF_TRUSTED_ORIGINS may only list https://"),
+        ({"csrf_trusted_origins": ""}, "CSRF_TRUSTED_ORIGINS must be set explicitly"),
     ],
 )
 def test_unsafe_deployed_configuration_is_refused(environment: str, overrides: dict[str, object], message: str) -> None:
@@ -186,3 +191,9 @@ def test_unsafe_configuration_errors_name_settings_not_values() -> None:
     text = str(info.value) + repr(info.value)
     assert "VerySecret123" not in text and "ep-secret-host" not in text and "input_value" not in text
     assert "DATABASE_URL must use TLS" in text and "DEBUG must be false" in text  # all problems reported at once
+
+
+def test_csrf_origins_must_be_explicit_and_cookies_secure_when_deployed() -> None:
+    with pytest.raises(ValidationError, match="CSRF_TRUSTED_ORIGINS must be set explicitly"):
+        Settings(_env_file=None, environment="production", database_url=NEON_POOLED, cors_origins="")  # type: ignore[call-arg]
+    assert production().cookie_secure is True and settings(environment="development").cookie_secure is False

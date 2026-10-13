@@ -7,14 +7,14 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 from app import __version__
-from app.api import foods, health, recipes
+from app.api import auth, foods, health, me, recipes
 from app.config import Settings, get_settings
 from app.db import DatabaseNotConfiguredError, MalformedDatabaseUrlError
 from app.logging_config import configure_logging
-from app.security import HardeningMiddleware, RateLimitMiddleware, RequestLimitsMiddleware
+from app.security import HardeningMiddleware, OriginCheckMiddleware, RateLimitMiddleware, RequestLimitsMiddleware
 
 API_PREFIX = "/api"
-# The API is read-only today. Accounts (C5) will add POST and must extend these deliberately.
+# Cross-origin access stays read-only: accounts (C5) are used same-origin only (cookies, CSRF token, Origin check).
 CORS_METHODS = ["GET"]
 CORS_HEADERS = ["Accept", "Content-Type"]
 
@@ -57,11 +57,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # add_middleware wraps: the LAST one added is the OUTERMOST (see app/security.py for the order and why).
     app.add_middleware(RateLimitMiddleware, settings=settings)
+    app.add_middleware(OriginCheckMiddleware, settings=settings)
     app.add_middleware(RequestLimitsMiddleware, settings=settings)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,  # explicit origins only; validated to be https:// when deployed
-        allow_credentials=False,  # no cookies yet; C5 decides (a same-origin setup doesn't need CORS credentials)
+        allow_credentials=False,  # session cookies are same-origin only; never sent on cross-origin requests
         allow_methods=CORS_METHODS,
         allow_headers=CORS_HEADERS,
         max_age=600,
@@ -71,6 +72,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health.router, prefix=API_PREFIX)
     app.include_router(recipes.router, prefix=API_PREFIX)
     app.include_router(foods.router, prefix=API_PREFIX)
+    app.include_router(auth.router, prefix=API_PREFIX)
+    app.include_router(me.router, prefix=API_PREFIX)
     return app
 
 

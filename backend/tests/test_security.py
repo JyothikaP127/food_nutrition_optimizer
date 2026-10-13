@@ -32,6 +32,7 @@ def make_settings(**kwargs: object) -> Settings:
 def production(**kwargs: object) -> Settings:
     kwargs.setdefault("database_url", NEON_POOLED)
     kwargs.setdefault("cors_origins", FRONTEND)
+    kwargs.setdefault("csrf_trusted_origins", FRONTEND)
     return make_settings(environment="production", **kwargs)
 
 
@@ -165,7 +166,7 @@ def test_oversized_bodies_and_urls_are_refused() -> None:
     async def upload(request: Request) -> dict[str, int]:
         return {"received": len(await request.body())}
 
-    c = TestClient(app)
+    c = TestClient(app, headers={"Origin": "http://testserver"})  # same-origin POSTs (see the Origin check)
     assert c.post("/api/test-upload", content=b"x" * 2048).status_code == 413  # declared Content-Length
 
     def chunks() -> Iterator[bytes]:

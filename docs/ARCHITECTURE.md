@@ -83,7 +83,7 @@
     different from the other two. Each test run migrates its own temporary schema and drops only that schema.
 - **Local roles:** `backend/scripts/setup_local_db.sql` creates a non-superuser `food_intelligence_app` that owns
   `food_intelligence` and `food_intelligence_test`. The app never needs superuser rights.
-- **Schema (17 tables)**, see `docs/DATA_SOURCES.md` for data provenance:
+- **Schema (21 tables since C5; 17 before)**, see `docs/DATA_SOURCES.md` for data provenance:
 
 ```
 data_source ──< data_source_release (version, file, size, sha256)
@@ -112,9 +112,20 @@ data_source ──< data_source_release (version, file, size, sha256)
   - publication status is limited to approved / pending_review / excluded
 - **Traceability for nutrition (Phase 4):** recipe_ingredient → ingredient → verified ingredient_food_mapping →
   food → food_nutrient → data_source_release. Only `verified` mappings will be used.
-- **Later phases** (designed, not built): `app_user`, `favorite (user, recipe)`, `meal_plan (user, week_start)`,
-  `meal_plan_entry (date, slot breakfast|lunch|dinner|snacks, recipe_id or free text, servings)`, and a cached
-  `recipe_nutrition` with coverage figures.
+- **Accounts (C5, migration `0003`, additive):**
+
+```
+user_account (email normalised + unique, Argon2id password_hash, last_login_at)
+     ├──< user_session (token_hash unique = SHA-256 of the cookie token, expires_at, revoked_at)
+     ├──< favorite_recipe (unique per user+recipe) >── recipe
+     └──< meal_plan_entry (plan_date, slot breakfast|lunch|dinner|snacks, recipe_id and/or note ≤80, servings 1–50;
+                          unique per user+date+slot) >── recipe
+```
+  Deleting a user cascades to their sessions, favorites and plan entries. Recipes are never deleted through these
+  tables; if one ever is, its favorites and plan entries go with it. Whether a referenced recipe may be **shown** is
+  decided at read time by the publication rules, so a favorite or planned recipe whose source isn't published is
+  never revealed. A "meal plan" is a user's entries in a date range; the planner shows one week.
+- **Later:** a cached `recipe_nutrition` with coverage figures.
 
 ## API conventions
 - JSON over HTTP, prefix `/api`, plural resource nouns (e.g. `/api/recipes`, `/api/ingredients`).
@@ -134,6 +145,56 @@ data_source ──< data_source_release (version, file, size, sha256)
 | `GET /api/recipes/{slug}` | Details, ingredient lines as written, steps, source attribution and licence |
 | `GET /api/recipes/{slug}/nutrition?servings=` | Calories, protein, carbohydrates, fat, fibre with status/coverage/estimated flags and a per-line breakdown (grams, method and its USDA basis) |
 | `GET /api/foods/search?q=`, `GET /api/foods/{id}/nutrition?grams=` | USDA foods for the Nutrition Explorer (approved sources only) |
+
+### Accounts API (C5)
+
+Write requests (POST/PUT/DELETE) need a trusted `Origin`; signed-in writes also need `X-CSRF-Token`.
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/auth/register` | `{email, password}` → always **202** with the same message (no account discovery); never signs in |
+| `POST /api/auth/login` | sets the session cookie; returns `{email, csrf_token}`. Failures: always 401 "Email or password is incorrect." |
+| `GET /api/auth/me` | `{email, csrf_token}` or 401 |
+| `POST /api/auth/logout`, `/logout-everywhere` | revoke this session / delete all of the user's sessions |
+| `POST /api/auth/delete-account` | `{password}`; deletes the account and everything it owns |
+| `GET /api/me/favorites`, `PUT`/`DELETE /api/me/favorites/{slug}` | list (visible recipes only) / add (404 if not visible) / remove (always 204) |
+| `GET /api/me/meal-plan?start=&end=` (≤31 days), `PUT`/`DELETE /api/me/meal-plan/{date}/{slot}`, `DELETE /api/me/meal-plan?start=&end=` | entries; body `{note?, recipe_slug?, servings?}`; a recipe no longer visible comes back as `recipe: null, recipe_unavailable: true` |
+
+### Accounts: security design (`app/auth/`, `app/api/auth.py`, `app/api/me.py`)
+
+- **Passwords:**
+  - Argon2id (`argon2-cffi` defaults: 64 MiB, t=3, p=4); hashes are upgraded on login if parameters change.
+  - 10–128 characters; not the email address, not a few repeated characters.
+  - Unknown emails get the same hashing work (a dummy verify), so timing doesn't reveal accounts.
+- **Emails:** NFKC, trimmed, lower-cased; a deliberately simple format check; at most 254 characters.
+- **Sessions:**
+  - **Token:** an opaque 256-bit random token in cookie `fi_session` (`HttpOnly`, `SameSite=Lax`, `Path=/api`,
+    `Secure` when deployed). Only its SHA-256 hash is stored, so a database leak yields no usable session.
+  - **Lifetime:** absolute, 14 days by default. Revocable by logout, logout-everywhere and account deletion.
+  - **Login:** revokes any session the browser presented, then creates a new one (no fixation), and purges the
+    user's expired and revoked sessions.
+- **CSRF:**
+  - **Per session:** state-changing requests by a signed-in user must send `X-CSRF-Token` =
+    SHA-256(`"fi-csrf:"` + session token). Only the server can derive it, since the cookie is httpOnly.
+  - **Delivery:** the frontend gets it from `/api/auth/me` (same-origin, `no-store`) and keeps it in React memory
+    only; nothing is stored in localStorage or sessionStorage.
+  - **Origin check:** every POST/PUT/PATCH/DELETE must come from the API's own origin or `CSRF_TRUSTED_ORIGINS`
+    (`Origin`, else a same-site `Referer`, else refused). This also covers login and registration, which happen
+    before a session exists.
+- **Authorisation:**
+  - Every `/api/me/*` query is filtered by the session's user id; no user id is ever accepted from the client.
+  - Another user's data behaves exactly like missing data.
+- **Rate limits:**
+  - **Per client:** register, login and delete-account are in the strictest group (10/min per client).
+  - **Per email:** an in-process limit of 10 attempts per 15 minutes per email (salted hash) slows guessing
+    against one account. It can delay that account's logins but never locks it.
+- **Logs:** `login_failed`, `login_succeeded` (user id only) and `account_deleted`; never emails, passwords,
+  cookies or tokens (tested).
+- **Frontend:**
+  - **Auth state:** `AuthProvider` (`src/lib/auth.tsx`) holds `{email, csrf}` in memory and asks `/api/auth/me` on load.
+  - **Pages:** `/sign-in` (only same-site `next` redirects), `/register` and `/account` (sign out, delete with
+    password). Hiding account UI is convenience; the server is authoritative.
+  - **Requests:** all go through `src/lib/api.ts` with `credentials: 'same-origin'`.
 
 - **Visibility:** every recipe query goes through `app/recipes/visibility.py`. A recipe that isn't visible returns 404
   (it isn't revealed). Filters only describe visible recipes.
@@ -176,6 +237,8 @@ data_source ──< data_source_release (version, file, size, sha256)
 | `TRUSTED_PROXY_HOPS` | backend | Proxies that append to X-Forwarded-For (0 locally, 1 on Render; confirm after deploy) |
 | `MAX_REQUEST_BODY_BYTES`, `MAX_URL_LENGTH` | backend | Request size limits (413/414) |
 | `LOG_FORMAT`, `LOG_LEVEL` | backend | `json` or `text`; `DEBUG` refused when deployed |
+| `SESSION_TTL_HOURS`, `SESSION_COOKIE_SECURE` | backend | Session lifetime (default 14 days); cookie `Secure` is automatic when deployed (`false` refused) |
+| `CSRF_TRUSTED_ORIGINS` | backend | Origins allowed to send write requests (local: Vite dev server; deployed: frontend `https://` URL, required) |
 | `VITE_API_BASE_URL` | frontend (build time) | API origin if not same-origin |
 | `VITE_DEV_PROXY_TARGET` | frontend (dev only) | Where the dev server proxies `/api` |
 
@@ -262,3 +325,8 @@ The error names the setting and never its value. API docs (`/api/docs`) exist on
 | D33 | (C4) Free plan; migrations run by the owner before deploys; readiness check gates deploys | Render's pre-deploy command is documented for paid services only; a deploy against an un-migrated database fails its health check instead of serving errors |
 | D34 | (C4) In-process rate limiting, documented as per-process | One instance today; a shared store (Key Value/Redis) would add a paid service and is only needed when scaling out |
 | D35 | (C4) Ruff for lint only (no `ruff format`), applied migrations exempt from style rules | Avoid repository-wide reformatting; applied migrations are historical records |
+| D36 | (C5) Server-side sessions (opaque token, hash at rest) instead of JWTs | Instant revocation (logout, deletion) and nothing decodable in the browser |
+| D37 | (C5) CSRF token derived from the session token + Origin check on every write | No extra stored secret; Origin check also protects login/registration (no session yet) |
+| D38 | (C5) Registration always answers 202 and never signs in | Doesn't reveal whether an email is registered; the user signs in next |
+| D39 | (C5) Recipes referenced by public slug, visibility re-checked on every read and write | Unpublished (e.g. Mendeley) recipes can't be saved, planned or revealed through favorites or plans |
+| D40 | (C5) Meal plan = entries per (user, date, slot) rather than a separate plan table | Matches the weekly planner UI; any date range is a "plan"; simpler ownership checks |

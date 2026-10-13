@@ -58,6 +58,9 @@ production is populated"). Never restore a local dump there: local databases con
 | `CORS_ORIGINS` | backend | no | empty (same-origin). If you ever call the API directly from another origin: its `https://` URL |
 | `ALLOW_UNAPPROVED_RECIPE_SOURCES` | backend | no | `false`. The app refuses to start otherwise on Render |
 | `TRUSTED_PROXY_HOPS` | backend | no | `1`; confirm in step 8 |
+| `CSRF_TRUSTED_ORIGINS` | backend | no | the frontend's URL, e.g. `https://food-intelligence.onrender.com` (browsers send it as `Origin` on sign-in, favorites and meal-plan changes); **required** in production |
+| `SESSION_TTL_HOURS` | backend | no | `336` (14 days) |
+| `SESSION_COOKIE_SECURE` | backend | no | leave unset (automatically `Secure` in production; `false` is refused) |
 | `LOG_FORMAT` / `LOG_LEVEL` | backend | no | `json` / `INFO` (`DEBUG` is refused) |
 | `RATE_LIMIT_*`, `MAX_REQUEST_BODY_BYTES`, `MAX_URL_LENGTH` | backend | no | defaults (see `backend/.env.example`) |
 | `PYTHON_VERSION` | backend | no | `3.11.9` (the version the project is tested with) |
@@ -70,6 +73,7 @@ production is populated"). Never restore a local dump there: local databases con
 - `DATABASE_URL` is missing or doesn't use TLS (`sslmode` must be `require`, `verify-ca` or `verify-full`)
 - `DEBUG` is true or `LOG_LEVEL` is `DEBUG`
 - `CORS_ORIGINS` is unset, `*`, `http://` or localhost
+- `CSRF_TRUSTED_ORIGINS` is not set explicitly to `https://` frontend origins, or `SESSION_COOKIE_SECURE=false`
 - `TEST_DATABASE_URL` is set
 - unapproved recipe sources are enabled
 
@@ -103,16 +107,19 @@ Notes:
 
 1. Render Dashboard → **New → Blueprint** → choose this repository, branch `main`.
 2. Render reads `render.yaml` and asks for `DATABASE_URL` (the only `sync: false` value). Paste the **pooled** string.
-3. Check the backend's assigned URL. If it isn't `https://food-intelligence-api.onrender.com` (names are global,
-   so Render may add a suffix), edit the `/api/*` rewrite destination in `render.yaml` to the real URL, commit, and
-   sync the Blueprint.
+3. Check both assigned URLs (names are global, so Render may add a suffix):
+   - if the backend isn't `https://food-intelligence-api.onrender.com`, edit the `/api/*` rewrite destination;
+   - if the frontend isn't `https://food-intelligence.onrender.com`, edit `CSRF_TRUSTED_ORIGINS`.
+
+   Then commit and sync the Blueprint. A wrong `CSRF_TRUSTED_ORIGINS` makes every sign-in fail with
+   "This request isn't allowed from this site." 
 4. Both services have `autoDeployTrigger: off`: you deploy deliberately, after migrations.
 
 ## 6. Deploy the backend and verify readiness
 
 1. Deploy `food-intelligence-api`.
 2. `https://<backend>.onrender.com/api/health` → `{"status":"ok", "environment":"production", …}`
-3. `https://<backend>.onrender.com/api/health/ready` → 200 with `"database":"ok"` and `"schema_revision":"0002"`.
+3. `https://<backend>.onrender.com/api/health/ready` → 200 with `"database":"ok"` and `"schema_revision":"0003"`.
    A 503 says which part failed (`not_configured`, `unavailable`, `not_migrated`, `outdated`) without any details.
 4. `/api/docs` and `/api/openapi.json` → 404 (API docs are local-only).
 5. The logs show one JSON object per line and no URLs, passwords, IP addresses or query strings.
@@ -130,6 +137,8 @@ Deploy `food-intelligence`. The build runs `cd frontend && npm ci && npm run bui
 | Browser devtools console | no Content-Security-Policy violations |
 | Response headers of the page | `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Strict-Transport-Security` |
 | Find recipes | no recipes yet: no recipe source is approved for publication (docs/DATA_SOURCES.md) |
+| **Accounts** | create an account, sign in, sign out, delete the account; the session cookie is `HttpOnly; Secure; SameSite=Lax; Path=/api` (devtools → Application → Cookies) and `document.cookie` is empty |
+| **Favorites / meal plan** | once a recipe source is approved: save a favorite, plan it with servings, reload, check that both persist; sign out and confirm the pages ask you to sign in |
 | **Rewrite behaviour** (not verifiable locally) | API responses arrive through the rewrite with their status codes; check that the backend's security headers are present on `/api/health` |
 | **`TRUSTED_PROXY_HOPS`** | the backend's request logs record `forwarded_entries`, the *number* of X-Forwarded-For entries (never the addresses). For ordinary browser traffic through the rewrite this is the number of Render proxies. Set `TRUSTED_PROXY_HOPS` to that number, if it is higher than 1, and redeploy. Too high lets clients forge their address; too low makes all users share one limit |
 
@@ -171,9 +180,9 @@ Deploy `food-intelligence`. The build runs `cd frontend && npm ci && npm run bui
   - the backend sleeps after 15 minutes without traffic and needs about a minute to wake
   - Neon's free compute also suspends
   - the first request after a quiet period is slow, and the readiness check may briefly report `unavailable`
-- **Not yet verified on Render:** how the external rewrite forwards non-GET requests, request bodies, cookies and
-  client addresses, and whether the site headers also apply to rewritten responses. Check these in step 8 before C5
-  adds accounts.
+- **Not yet verified on Render:** how the external rewrite forwards non-GET requests, request bodies, cookies
+  (`Set-Cookie` back to the browser) and client addresses, and whether the site headers also apply to rewritten
+  responses. **Accounts depend on this.** If sign-in fails only when deployed, check this first (step 8).
 - **No custom domain** at this stage, so HSTS covers only the two `onrender.com` hosts (`includeSubDomains` is not
   set, deliberately).
 

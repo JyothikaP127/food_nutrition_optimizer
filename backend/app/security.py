@@ -5,6 +5,7 @@ All middleware here is pure ASGI. Order in app/main.py (outermost first):
                           (including 413/429/500), unhandled exceptions -> generic JSON 500 (never a traceback)
     CORSMiddleware        so that 413/429 responses still carry CORS headers the browser can read
     RequestLimitsMiddleware   414 for over-long URLs, 413 for over-large bodies (declared or streamed)
+    OriginCheckMiddleware 403 for state-changing requests (POST/PUT/PATCH/DELETE) from an untrusted or missing Origin
     RateLimitMiddleware   429 with Retry-After, per client and per endpoint group
 
 Rate-limit LIMITATIONS (also in docs/DEPLOYMENT.md): counters live in this process's memory. They are not shared
@@ -177,6 +178,44 @@ class RequestLimitsMiddleware:
         await send(body)
 
 
+# --- Cross-site request protection -------------------------------------------------------------------------------
+
+UNSAFE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
+
+
+def _origin_of(url: str) -> str | None:
+    scheme, sep, rest = url.partition("://")
+    if not sep or not scheme or not rest:
+        return None
+    return f"{scheme.lower()}://{rest.split('/', 1)[0].lower()}"
+
+
+class OriginCheckMiddleware:
+    """Cookie-authenticated APIs must not accept state-changing requests from other sites. Browsers always send
+    Origin on such requests (fetch/forms); it must be the API's own origin or one of CSRF_TRUSTED_ORIGINS (the
+    deployed frontend). Without Origin, a same-site Referer is accepted; with neither, the request is refused.
+    This protects login and registration too, which happen before a session (and its CSRF token) exists."""
+
+    def __init__(self, app: ASGIApp, settings: Settings) -> None:
+        self.app = app
+        self.trusted = {o.lower().rstrip("/") for o in settings.csrf_trusted_origins}
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope.get("method") not in UNSAFE_METHODS or not scope.get("path", "").startswith("/api/"):
+            await self.app(scope, receive, send)
+            return
+        headers = {name: value.decode("latin-1") for name, value in scope.get("headers", [])}
+        own = f"{scope.get('scheme', 'http')}://{headers.get(b'host', '').lower()}"
+        origin = headers.get(b"origin")
+        claimed = _origin_of(origin) if origin and origin != "null" else (_origin_of(headers.get(b"referer", "")) if not origin else None)
+        if claimed is None or (claimed != own and claimed not in self.trusted):
+            start, body = _json_response(403, {"detail": "This request isn't allowed from this site."})
+            await send(start)
+            await send(body)
+            return
+        await self.app(scope, receive, send)
+
+
 # --- Rate limiting ------------------------------------------------------------------------------------------------
 
 PERIOD_SECONDS = {"second": 1, "minute": 60, "hour": 3600}
@@ -226,8 +265,8 @@ def endpoint_group(method: str, path: str) -> str | None:
         return None
     if path in ("/api/recipes/search", "/api/foods/search"):
         return "search"
-    if path.startswith("/api/auth/"):
-        return "auth"
+    if path in ("/api/auth/login", "/api/auth/register", "/api/auth/delete-account"):
+        return "auth"  # password checks: the strictest limit (/api/auth/me runs on every page load: default group)
     if path == "/api/ingredients" or path.startswith(("/api/recipes/", "/api/foods/")):
         return "lookup"
     return "default"

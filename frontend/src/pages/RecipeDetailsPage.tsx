@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
+import { FavoriteButton } from '../components/FavoriteButton'
 import { NutritionPanel } from '../components/NutritionPanel'
 import { ServingControl } from '../components/ServingControl'
 import { Button, ButtonLink } from '../components/ui/Button'
@@ -77,6 +78,9 @@ function RecipeView({ recipe }: { recipe: RecipeDetail }) {
           </div>
           <h1 className="mt-4 font-display text-4xl font-semibold tracking-tight text-ink-900 sm:text-5xl">{recipe.title}</h1>
           {recipe.description && <p className="mt-3 max-w-3xl text-lg text-ink-600">{recipe.description}</p>}
+          <div className="mt-4">
+            <FavoriteButton slug={recipe.slug} title={recipe.title} />
+          </div>
           <dl className="mt-6 grid max-w-xl grid-cols-3 gap-3">
             <Fact icon="clock" label="Prep time" value={recipe.prep_minutes !== null ? `${recipe.prep_minutes} min` : '—'} />
             <Fact icon="flame" label="Cook time" value={recipe.cook_minutes !== null ? `${recipe.cook_minutes} min` : '—'} />

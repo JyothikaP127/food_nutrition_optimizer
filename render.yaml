@@ -31,6 +31,8 @@ services:
         sync: false
       - key: CORS_ORIGINS  # empty: the frontend reaches the API same-origin through the rewrite below
         value: ""
+      - key: CSRF_TRUSTED_ORIGINS  # the frontend's URL (browsers send it as Origin); REPLACE if Render assigns another
+        value: https://food-intelligence.onrender.com
       - key: ALLOW_UNAPPROVED_RECIPE_SOURCES  # must stay false; the app refuses to start otherwise on Render
         value: "false"
       - key: TRUSTED_PROXY_HOPS  # Render's proxy appends the client address; confirm after deploy (DEPLOYMENT.md)

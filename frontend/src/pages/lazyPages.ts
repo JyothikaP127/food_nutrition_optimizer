@@ -8,3 +8,6 @@ export const NutritionExplorerPage = lazy(() => import('./NutritionExplorerPage'
 export const MealPlannerPage = lazy(() => import('./MealPlannerPage'))
 export const FavoritesPage = lazy(() => import('./FavoritesPage'))
 export const NotFoundPage = lazy(() => import('./NotFoundPage'))
+export const SignInPage = lazy(() => import('./SignInPage'))
+export const RegisterPage = lazy(() => import('./RegisterPage'))
+export const AccountPage = lazy(() => import('./AccountPage'))

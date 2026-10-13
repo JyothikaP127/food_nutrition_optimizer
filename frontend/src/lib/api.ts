@@ -32,23 +32,60 @@ function buildUrl(path: string, query?: Record<string, QueryValue>): string {
   return `${API_BASE_URL}${path}${qs ? `?${qs}` : ''}`
 }
 
-async function apiGet<T>(path: string, query?: Record<string, QueryValue>, signal?: AbortSignal): Promise<T> {
+type RequestOptions = {
+  query?: Record<string, QueryValue>
+  body?: unknown
+  /** CSRF token for state-changing requests by a signed-in user (see lib/auth.tsx). */
+  csrf?: string | null
+  signal?: AbortSignal
+  /** Show the server's own message for 4xx answers. Only for account/meal-plan forms, whose messages are written for
+   * people (e.g. "Email or password is incorrect."); everything else gets the generic messages below. */
+  serverMessages?: boolean
+}
+
+/** User-safe message for a failed request (see RequestOptions.serverMessages). */
+async function errorMessage(response: Response, serverMessages: boolean): Promise<string> {
+  if (serverMessages && response.status >= 400 && response.status < 500) {
+    try {
+      const detail = ((await response.json()) as { detail?: unknown }).detail
+      if (typeof detail === 'string') return detail
+    } catch {
+      // fall through to the generic message
+    }
+  }
+  if (response.status === 404) return 'Not found.'
+  if (response.status === 422) return 'Some search values are invalid. Please adjust them and try again.'
+  if (response.status === 429) return 'Too many requests in a short time. Please wait a moment and try again.'
+  if (response.status >= 500) return 'The service is temporarily unavailable. Please try again shortly.'
+  return `The service responded with an error (HTTP ${response.status}).`
+}
+
+// Cookies: `credentials: 'same-origin'` sends the httpOnly session cookie to our own API only. The session token is
+// never visible to JavaScript, and nothing about the session is stored in localStorage or sessionStorage.
+async function apiRequest<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  if (options.body !== undefined) headers['Content-Type'] = 'application/json'
+  if (options.csrf) headers['X-CSRF-Token'] = options.csrf
   let response: Response
   try {
-    response = await fetch(buildUrl(path, query), { signal, headers: { Accept: 'application/json' } })
+    response = await fetch(buildUrl(path, options.query), {
+      method,
+      headers,
+      credentials: 'same-origin',
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: options.signal,
+    })
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error
     throw new ApiError(0, "Can't reach the Food Intelligence service. Check your connection and try again.")
   }
-  if (!response.ok) {
-    let message = `The service responded with an error (HTTP ${response.status}).`
-    if (response.status === 404) message = 'Not found.'
-    else if (response.status === 422) message = 'Some search values are invalid. Please adjust them and try again.'
-    else if (response.status === 429) message = 'Too many requests in a short time. Please wait a moment and try again.'
-    else if (response.status >= 500) message = 'The service is temporarily unavailable. Please try again shortly.'
-    throw new ApiError(response.status, message)
-  }
+  if (!response.ok) throw new ApiError(response.status, await errorMessage(response, options.serverMessages ?? false))
+  if (response.status === 204 || response.status === 205) return undefined as T
   return response.json() as Promise<T>
+}
+
+function apiGet<T>(path: string, query?: Record<string, QueryValue>, signal?: AbortSignal): Promise<T> {
+  return apiRequest<T>('GET', path, { query, signal })
 }
 
 export function isAbortError(error: unknown): boolean {
@@ -210,4 +247,84 @@ export function getRecipe(slug: string, signal?: AbortSignal): Promise<RecipeDet
 
 export function getRecipeNutrition(slug: string, servings: number | undefined, signal?: AbortSignal): Promise<RecipeNutrition> {
   return apiGet(`/api/recipes/${encodeURIComponent(slug)}/nutrition`, { servings }, signal)
+}
+
+// --- Accounts ----------------------------------------------------------------------------------
+
+export type Me = { email: string; csrf_token: string }
+
+export function getMe(signal?: AbortSignal): Promise<Me> {
+  return apiGet('/api/auth/me', undefined, signal)
+}
+
+export function register(email: string, password: string): Promise<{ detail: string }> {
+  return apiRequest('POST', '/api/auth/register', { body: { email, password }, serverMessages: true })
+}
+
+export function login(email: string, password: string): Promise<Me> {
+  return apiRequest('POST', '/api/auth/login', { body: { email, password }, serverMessages: true })
+}
+
+export function logout(csrf: string): Promise<void> {
+  return apiRequest('POST', '/api/auth/logout', { csrf })
+}
+
+export function deleteAccount(password: string, csrf: string): Promise<void> {
+  return apiRequest('POST', '/api/auth/delete-account', { body: { password }, csrf, serverMessages: true })
+}
+
+// --- Favorites ---------------------------------------------------------------------------------
+
+export type SavedRecipe = {
+  slug: string
+  title: string
+  cuisine: string | null
+  course: string | null
+  total_minutes: number | null
+  servings: number | null
+  saved_at: string
+}
+
+export function getFavorites(signal?: AbortSignal): Promise<SavedRecipe[]> {
+  return apiGet('/api/me/favorites', undefined, signal)
+}
+
+export function addFavorite(slug: string, csrf: string): Promise<void> {
+  return apiRequest('PUT', `/api/me/favorites/${encodeURIComponent(slug)}`, { csrf })
+}
+
+export function removeFavorite(slug: string, csrf: string): Promise<void> {
+  return apiRequest('DELETE', `/api/me/favorites/${encodeURIComponent(slug)}`, { csrf })
+}
+
+// --- Meal plan ---------------------------------------------------------------------------------
+
+export type MealSlotKey = 'breakfast' | 'lunch' | 'dinner' | 'snacks'
+
+export type PlanEntry = {
+  date: string
+  slot: MealSlotKey
+  note: string | null
+  servings: number | null
+  recipe: { slug: string; title: string; servings: number | null } | null
+  /** A recipe was planned but can no longer be shown (e.g. its source is no longer published). */
+  recipe_unavailable: boolean
+}
+
+export type PlanEntryUpdate = { note?: string | null; recipe_slug?: string | null; servings?: number | null }
+
+export function getMealPlan(start: string, end: string, signal?: AbortSignal): Promise<PlanEntry[]> {
+  return apiGet('/api/me/meal-plan', { start, end }, signal)
+}
+
+export function setMeal(date: string, slot: MealSlotKey, update: PlanEntryUpdate, csrf: string): Promise<PlanEntry> {
+  return apiRequest('PUT', `/api/me/meal-plan/${date}/${slot}`, { body: update, csrf, serverMessages: true })
+}
+
+export function clearMeal(date: string, slot: MealSlotKey, csrf: string): Promise<void> {
+  return apiRequest('DELETE', `/api/me/meal-plan/${date}/${slot}`, { csrf })
+}
+
+export function clearMealRange(start: string, end: string, csrf: string): Promise<void> {
+  return apiRequest('DELETE', '/api/me/meal-plan', { query: { start, end }, csrf })
 }

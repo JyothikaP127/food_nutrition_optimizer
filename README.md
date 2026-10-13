@@ -126,6 +126,10 @@ Configuration notes: `ENVIRONMENT` defaults to **production** when unset, so kee
 Production is populated only by `alembic upgrade head` and the checksum-verified USDA importer. **Never** restore
 a local database dump there: local databases may contain unapproved recipe data (see `docs/DATA_SOURCES.md`).
 
+**Accounts** (C5): visitors can register with email and password, then save favorites and meal plans to their
+account. Public recipe search and the Nutrition Explorer work without an account. Sessions use an httpOnly cookie
+and CSRF protection; passwords are hashed with Argon2id. Details: `docs/ARCHITECTURE.md`, "Accounts".
+
 **Deployment** (Render + Neon) is prepared but not done: `render.yaml` and the step-by-step guide in
 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). In staging/production the backend refuses to start with unsafe settings
 (no TLS database URL, `DEBUG`, wildcard/http CORS, test database configured, unapproved sources enabled).
@@ -166,7 +170,7 @@ npm run dev
 1. Open http://localhost:8000/api/health. You should see
    `{"status":"ok","service":"Food Intelligence API","version":"0.1.0","environment":"development"}`.
 2. Open http://localhost:8000/api/health/ready. With the database migrated you should see
-   `{"status":"ready","database":"ok","schema_revision":"0002","expected_revision":"0002"}` (HTTP 200).
+   `{"status":"ready","database":"ok","schema_revision":"0003","expected_revision":"0003"}` (HTTP 200).
    If the database is unreachable, unconfigured or not migrated, it returns HTTP 503 with the reason.
 3. Open http://localhost:8000/api/docs to see the interactive API documentation (Swagger UI).
 4. Open http://localhost:5173. The footer's **Status** column should say "All services online".
