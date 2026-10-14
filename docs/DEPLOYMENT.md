@@ -169,6 +169,39 @@ Deploy `food-intelligence`. The build runs `cd frontend && npm ci && npm run bui
 | **Rewrite behaviour** (not verifiable locally) | API responses arrive through the rewrite with their status codes; check that the backend's security headers are present on `/api/health` |
 | **`TRUSTED_PROXY_HOPS`** | the backend's request logs record `forwarded_entries`, the *number* of X-Forwarded-For entries (never the addresses). For ordinary browser traffic through the rewrite this is the number of Render proxies. Set `TRUSTED_PROXY_HOPS` to that number, if it is higher than 1, and redeploy. Too high lets clients forge their address; too low makes all users share one limit |
 
+## Deployed (C7, 2026-10-14)
+
+| | |
+|---|---|
+| Frontend (static site) | https://food-intelligence-1ods.onrender.com (Render added the `-1ods` suffix) |
+| Backend (web service) | https://food-intelligence-api.onrender.com |
+| Database | Neon `food-intelligence`, Singapore, Postgres 18, revision `0004`, USDA data + catalogue imported |
+| `CSRF_TRUSTED_ORIGINS` | `https://food-intelligence-1ods.onrender.com` (verified live; `render.yaml` updated to match) |
+| Public recipes | 0: every recipe source is pending review (by design) |
+
+### Open issue: client addresses behind Render's proxies (`TRUSTED_PROXY_HOPS`)
+- **The problem:** with `TRUSTED_PROXY_HOPS=1`, the per-client rate limits never trigger in production, either
+  through the frontend's `/api/*` rewrite or directly against the backend (about 35 searches each against a 30/min
+  limit). The last `X-Forwarded-For` entry evidently changes between requests (Render's edge is Cloudflare), so every
+  request looks like a new client.
+- **Still effective:** the per-email login limit (10 per 15 minutes, observed live: attempt 11 → 429).
+- **Unclear from documentation:**
+  - a Render staff reply (2021) says the first `X-Forwarded-For` entry is the client, while a 2024 user report says
+    Render only appends to client-supplied values (so the first entry could be forged);
+  - a community thread reports missing `X-Forwarded-For` on rewrites.
+
+  So the value must be chosen from observation:
+1. **Enable the diagnostic:** set `LOG_CLIENT_IP_FINGERPRINTS=true` on the backend (Render → Environment) and
+   redeploy. Each request log line then carries salted, per-process fingerprints of the peer address and of
+   `CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP` and every `X-Forwarded-For` entry. They can't be reversed to
+   addresses.
+2. **Make test requests:** from one computer, a few requests to `https://food-intelligence-1ods.onrender.com/api/health`
+   and to `https://food-intelligence-api.onrender.com/api/health`, some with a forged header
+   (`curl -H "X-Forwarded-For: 198.51.100.77" …`).
+3. **Read the logs:** in Render → Logs, the source whose fingerprint stays the **same** across your requests on both
+   paths, and **ignores** the forged header, identifies the visitor. Configure the limiter to use that source, then
+   turn the diagnostic off.
+
 ## 9. Security measures and their limits
 
 - **Rate limiting is in-process.** Every running backend process keeps its own counters in memory:

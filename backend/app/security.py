@@ -65,6 +65,25 @@ def _json_response(status: int, body: dict[str, object], extra: list[tuple[bytes
     return {"type": "http.response.start", "status": status, "headers": headers}, {"type": "http.response.body", "body": payload}
 
 
+_FINGERPRINT_SALT = secrets.token_bytes(16)  # per process: fingerprints can't be compared across restarts or reversed
+_ADDRESS_HEADERS = (b"cf-connecting-ip", b"true-client-ip", b"x-real-ip", b"x-forwarded-for")
+
+
+def _fingerprint(value: str) -> str:
+    return hashlib.sha256(_FINGERPRINT_SALT + value.strip().encode()).hexdigest()[:8]
+
+
+def address_fingerprints(scope: Scope) -> dict[str, object]:
+    """Salted fingerprints of every client-address source, for the TRUSTED_PROXY_HOPS diagnosis. Never the values."""
+    headers = {name: value.decode("latin-1") for name, value in scope.get("headers", []) if name in _ADDRESS_HEADERS}
+    client = scope.get("client")
+    result: dict[str, object] = {"peer": _fingerprint(client[0]) if client else None}
+    for name in _ADDRESS_HEADERS[:-1]:
+        result[name.decode()] = _fingerprint(headers[name]) if name in headers else None
+    result["x-forwarded-for"] = [_fingerprint(part) for part in forwarded_entries(scope)]
+    return result
+
+
 def forwarded_entries(scope: Scope) -> list[str]:
     for name, value in scope.get("headers", []):
         if name == b"x-forwarded-for":
@@ -111,12 +130,15 @@ class HardeningMiddleware:
             await send_wrapper(start)
             await send(body)
         finally:
-            log.info("request", extra={"fields": {
+            fields: dict[str, object] = {
                 "request_id": request_id, "method": scope.get("method"), "path": path, "status": status,
                 "duration_ms": round((time.perf_counter() - begin) * 1000, 1),
                 # only the NUMBER of X-Forwarded-For entries, to help set TRUSTED_PROXY_HOPS; never the addresses
                 "forwarded_entries": len(forwarded_entries(scope)),
-            }})
+            }
+            if self.settings.log_client_ip_fingerprints:  # temporary diagnostic; see Settings
+                fields["address_fingerprints"] = address_fingerprints(scope)
+            log.info("request", extra={"fields": fields})
 
 
 # --- Size limits --------------------------------------------------------------------------------------------------

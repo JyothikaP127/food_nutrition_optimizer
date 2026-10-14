@@ -87,6 +87,10 @@ class Settings(BaseSettings):
     # On Render the right value must be confirmed after deployment (docs/DEPLOYMENT.md); a value that is too high
     # lets clients spoof their address, too low makes all users share one limit.
     trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
+    # TEMPORARY diagnostic (off by default): add salted, per-process fingerprints of the peer address and of each
+    # client-address header to the request log, to find out which one identifies the visitor behind Render's proxies.
+    # Fingerprints can't be reversed to addresses (random salt, regenerated on every start). Turn it off afterwards.
+    log_client_ip_fingerprints: bool = False
     max_request_body_bytes: int = Field(default=64 * 1024, ge=1024, le=10 * 1024 * 1024)
     max_url_length: int = Field(default=2048, ge=256, le=16384)
 

@@ -9,7 +9,10 @@ It asks for the Neon DIRECT connection string with hidden input (or reads MIGRAT
 environment), never prints it, and refuses to continue unless every safety check passes:
   * the host is a Neon host and NOT the pooled endpoint (migrations need the direct one);
   * the database is named food_intelligence;
-  * TLS is required in the URL (sslmode=require / verify-full) AND the live connection is encrypted;
+  * TLS is required in the URL (sslmode=require / verify-full) AND the live connection is encrypted, as reported by
+    libpq for OUR client connection (PQsslInUse). The server-side view (pg_stat_ssl) is not used for this: on Neon
+    the Postgres process sees Neon's internal proxy hop, which can report ssl = false while the client connection
+    is TLS-encrypted;
   * the database is empty, or already at a known revision of this project (nothing unexpected that could be damaged).
 It then prints the migration plan and asks you to type PROVISION before changing anything. Every step is additive
 and idempotent: Alembic only upgrades, the importers upsert, nothing is dropped or reset.
@@ -48,14 +51,43 @@ def check_target(url: str) -> str:
     return f"Neon direct endpoint in {region}, database {parsed.database}, TLS required"
 
 
-def inspect_database(url: str) -> tuple[str | None, list[str], bool]:
+def client_tls(dbapi_connection: object) -> tuple[bool | None, str | None]:
+    """Is TLS in use on THIS client connection? Returns (True/False, or None if it can't be determined; protocol).
+
+    Uses psycopg's documented `PGconn.ssl_in_use` (libpq PQsslInUse), which both psycopg 3 implementations provide.
+    The protocol version is optional: psycopg 3.3's PGconn has no wrapper for PQsslAttribute, so it is read only if a
+    future driver offers one. Anything unexpected returns None, which the caller treats as "not verified" (refused).
+    """
+    try:
+        pgconn = dbapi_connection.pgconn  # type: ignore[attr-defined]  # psycopg 3 Connection
+        in_use = pgconn.ssl_in_use
+    except Exception:  # not a psycopg 3 connection, closed, or a driver without the attribute
+        return None, None
+    if not isinstance(in_use, bool):
+        return None, None
+    if not in_use:
+        return False, None
+    protocol = None
+    reader = getattr(pgconn, "ssl_attribute", None)
+    if callable(reader):
+        try:
+            value = reader("protocol")
+            protocol = value.decode() if isinstance(value, bytes) else value
+        except Exception:
+            protocol = None  # informational only; never affects the decision
+    return True, protocol
+
+
+def inspect_database(url: str) -> tuple[str | None, list[str], bool | None]:
     """(current Alembic revision, existing tables in the public schema, connection encrypted?)"""
     from app.db import create_db_engine
 
     engine = create_db_engine(url)
     try:
         with engine.connect() as conn:
-            encrypted = bool(conn.execute(text("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")).scalar())
+            encrypted, protocol = client_tls(conn.connection.dbapi_connection)
+            if encrypted is True:
+                print(f"Client connection: TLS in use ({protocol or 'protocol version not reported by this driver'})")
             tables = list(conn.execute(text(
                 "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename")).scalars())
             revision = conn.execute(text("SELECT version_num FROM alembic_version")).scalar() if "alembic_version" in tables else None
@@ -146,7 +178,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         print("Target:", check_target(url))
         revision, tables, encrypted = inspect_database(url)
-        if not encrypted:
+        if encrypted is None:
+            raise ProvisionError("Could not verify that the live connection is encrypted: refusing")
+        if encrypted is not True:
             raise ProvisionError("The live connection is not encrypted: refusing")
         config = Config(str(BACKEND_DIR / "alembic.ini"))
         config.set_main_option("script_location", str(BACKEND_DIR / "alembic"))

@@ -235,3 +235,39 @@ def test_json_formatter_redacts_tracebacks() -> None:
         record = logging.LogRecord("t", logging.ERROR, __file__, 1, "boom", None, sys.exc_info())
     line = formatter.format(record)
     assert SECRET not in line and "Traceback" in json.loads(line)["exception"]
+
+
+# --- C7: opt-in client-address diagnostic (for choosing TRUSTED_PROXY_HOPS on Render) ----------------------------
+
+def test_address_fingerprints_are_off_by_default_and_never_contain_addresses(capsys: pytest.CaptureFixture[str]) -> None:
+    headers = {"X-Forwarded-For": "203.0.113.5, 198.51.100.7", "CF-Connecting-IP": "203.0.113.5"}
+    client_for(make_settings()).get("/api/health", headers=headers)
+    assert "address_fingerprints" not in capsys.readouterr().out  # off unless explicitly enabled
+    client_for(make_settings(log_client_ip_fingerprints=True)).get("/api/health", headers=headers)
+    line = next(json.loads(x) for x in capsys.readouterr().out.splitlines() if '"logger": "app.request"' in x)
+    fp = line["address_fingerprints"]
+    assert "203.0.113.5" not in json.dumps(line) and "198.51.100.7" not in json.dumps(line)
+    assert len(fp["x-forwarded-for"]) == 2 and fp["cf-connecting-ip"] == fp["x-forwarded-for"][0]  # same value, same fingerprint
+    assert fp["true-client-ip"] is None and fp["x-real-ip"] is None and len(fp["peer"]) == 8
+
+
+def test_fingerprints_depend_on_a_per_process_salt(monkeypatch: pytest.MonkeyPatch) -> None:
+    import app.security as security
+
+    first = security._fingerprint("203.0.113.5")
+    monkeypatch.setattr(security, "_FINGERPRINT_SALT", b"another-salt-xyz")
+    assert security._fingerprint("203.0.113.5") != first and len(first) == 8
+
+
+@pytest.mark.parametrize("trusted_proxy_hops", [0, 1])
+def test_the_diagnostic_does_not_change_rate_limiting(trusted_proxy_hops: int) -> None:
+    """Logging only: the same requests are limited identically with the diagnostic on or off."""
+    requests = [{"X-Forwarded-For": "203.0.113.1"}, {"X-Forwarded-For": "203.0.113.1"},
+                {"X-Forwarded-For": "203.0.113.9"}, {"X-Forwarded-For": "198.51.100.7, 203.0.113.1"}, {}]
+
+    def codes(diagnostic: bool) -> list[int]:
+        c = client_for(make_settings(rate_limit_lookup="1/minute", trusted_proxy_hops=trusted_proxy_hops,
+                                     log_client_ip_fingerprints=diagnostic), failing_db=True)
+        return [c.get("/api/ingredients", params={"q": "ri"}, headers=h).status_code for h in requests]
+
+    assert codes(True) == codes(False)

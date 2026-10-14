@@ -851,3 +851,51 @@ Nothing implemented yet: no schema, no imports, no cloud resources.
   - The Neon connection strings contain the database password, which the assistant may not handle. The owner runs
     the provisioning command and enters `DATABASE_URL` in Render.
   - The browser extension denies the assistant access to render.com, so Render setup is the owner's.
+
+---
+
+## Session 17: 2026-10-14: C7 live verification
+
+### Fixes before the owner's provisioning run (uncommitted until approved)
+- **Live TLS check, first fix:**
+  - **Problem:** `pg_stat_ssl` describes the server-side process, which on Neon sees Neon's internal proxy hop, so it
+    reported "not encrypted".
+  - **Change:** use libpq's `ssl_in_use` for our client connection.
+- **Live TLS check, second fix:**
+  - **Problem:** psycopg 3.3.6's PGconn has no `ssl_attribute()`. A test fake had invented it, which hid the crash.
+  - **Change:** gate on the documented `ssl_in_use` only, with the protocol version optional. "Can't determine" is
+    now a separate refusal.
+  - **Tests:** a stand-in built with `create_autospec` from the installed class reproduces the original crash.
+- **Result:** the owner then provisioned Neon: revision `0004`, USDA data and catalogue imported.
+
+### Live checks (frontend https://food-intelligence-1ods.onrender.com, backend https://food-intelligence-api.onrender.com)
+- **Health and forwarding:** readiness 200 (`0004`, database ok) direct and through `/api/*`. The page CSP and
+  security headers are present; forwarded API responses keep the backend's headers. API docs 404.
+- **CSRF origins:** `CSRF_TRUSTED_ORIGINS` accepts only `https://food-intelligence-1ods.onrender.com`. The old
+  default, http, a look-alike domain, `null` and a missing Origin are all refused (403).
+- **Accounts (24/24 checks):**
+  - registration and generic login failure
+  - cookie `HttpOnly; Secure; SameSite=Lax; Path=/api`, host-only, delivered through the rewrite
+  - CSRF enforced; meal-plan persistence across sessions
+  - pending recipes can't be favorited or planned (404)
+  - two-user isolation; A's CSRF token rejected for B
+  - logout revokes server-side (replayed cookie → 401); logout-everywhere
+  - deletion: wrong password 403, right 204, login afterwards 401
+- **Test accounts:** 3 disposable accounts, all deleted through the app; local credential notes removed.
+- **Public API:**
+  - search empty (0 results, `public_recipe_count` 0), filters empty, pagination bounds (limit 51 → 422)
+  - Mendeley and Wikibooks slugs → 404
+  - autocomplete and Nutrition Explorer work
+  - 413 for a 100 KB body, 414 for a 3,000-character URL
+- **Cold start:** after more than 16 idle minutes the first readiness request took 42.6 s and returned 200; then
+  about 0.7 s.
+- **Browser:** all pages render, empty-state text is honest, `document.cookie` is empty, no console errors or CSP
+  violations.
+- **Problem found:**
+  - **The per-client rate limits don't trigger in production**, through the rewrite or directly (about 35 searches
+    against a 30/min limit). A forged `X-Forwarded-For` didn't help or hurt.
+  - **Cause (likely):** the last `X-Forwarded-For` entry rotates behind Render's Cloudflare edge.
+  - **Still effective:** the per-email login limit (attempt 11 → 429).
+  - **Next step:** an opt-in diagnostic with salted address fingerprints (`LOG_CLIENT_IP_FINGERPRINTS`) to choose
+    the right source from Render's logs (procedure in DEPLOYMENT.md). Not guessed.
+- **`render.yaml`:** `CSRF_TRUSTED_ORIGINS` updated to the real frontend URL (it was only set in the dashboard).
