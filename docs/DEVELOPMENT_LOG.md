@@ -892,10 +892,50 @@ Nothing implemented yet: no schema, no imports, no cloud resources.
 - **Browser:** all pages render, empty-state text is honest, `document.cookie` is empty, no console errors or CSP
   violations.
 - **Problem found:**
-  - **The per-client rate limits don't trigger in production**, through the rewrite or directly (about 35 searches
-    against a 30/min limit). A forged `X-Forwarded-For` didn't help or hurt.
-  - **Cause (likely):** the last `X-Forwarded-For` entry rotates behind Render's Cloudflare edge.
-  - **Still effective:** the per-email login limit (attempt 11 → 429).
+  - **Reported here: per-client rate limits don't trigger** (about 35 sequential searches against a 30/min limit).
+    **Corrected in session 18:** that test couldn't show it, since the bucket refills during sequential requests.
+  - **Login limit:** attempt 11 → 429, but the per-email (10 / 15 min) and per-client `auth` (10/min) limits are
+    both 10, and the response body wasn't recorded, so it is unknown which one applied.
   - **Next step:** an opt-in diagnostic with salted address fingerprints (`LOG_CLIENT_IP_FINGERPRINTS`) to choose
     the right source from Render's logs (procedure in DEPLOYMENT.md). Not guessed.
 - **`render.yaml`:** `CSRF_TRUSTED_ORIGINS` updated to the real frontend URL (it was only set in the dashboard).
+
+---
+
+## Session 18: 2026-10-15: rate limiting behind Render's proxies
+
+### Findings
+- **Worker count:** single uvicorn process (start command matches `render.yaml`; no `WEB_CONCURRENCY`, `UVICORN_*`,
+  `FORWARDED_ALLOW_IPS` or `RATE_LIMIT_*` variables). Uvicorn 0.54 trusts proxy headers only from loopback by
+  default.
+- **Simulation of the earlier test:** using the real `TokenBucketLimiter`, sequential requests 0.3–0.8 s apart first
+  get a 429 after about 36–50 requests even with a stable key, so the session 17 check was underpowered.
+- **The confirming test:** one concurrent burst of 45 frontend searches (sent within 52 ms) returned 45 × 200, all with
+  the app's `x-request-id`. So the per-client key (last `X-Forwarded-For` entry) changes per request: per-visitor
+  limiting doesn't work on the frontend path.
+- **No safe visitor source:**
+  - `X-Forwarded-For` has 6 entries through the frontend and 3 directly.
+  - `CF-Connecting-IP` equals `True-Client-IP` on each path, but differs between paths for the same visitor.
+  - A forged `X-Forwarded-For` + `CF-Connecting-IP` got a 403 without the app's `x-request-id`: most likely an edge
+    rejection (inferred, not proven).
+
+### Fix (C7)
+- **Service-wide budgets:** a budget per endpoint group (`RATE_LIMIT_SERVICE_*`: search 240, lookups 1,200, accounts
+  60, others 3,000 per minute), keyed on nothing the client sends. It's checked after the per-client limit, so
+  refused requests don't use up the shared budget.
+- **Logs:** refusals are logged as `rate_limited` with the group and the limit, at most once per 10 s per pair
+  (with a count of the unlogged ones), so a flood can't multiply log volume.
+- **Trade-off:** one abusive client can make a group return 429 for everyone while its flood lasts (refilled within
+  a minute after it stops). Accepted over unbounded load and password guessing across accounts.
+- **Unchanged:** the per-client and per-email limits.
+- **Tests:**
+  - the rotating-last-hop failure mode
+  - 0/1/3/5 trusted hops with 6-, 3-, 1- and 0-entry chains
+  - forged `X-Forwarded-For` / `CF-Connecting-IP` / `True-Client-IP` / `X-Real-IP`
+  - empty and invalid forwarded values
+  - per-client refusals not draining the shared budget
+  - per-group budgets with health checks exempt
+  - address-free logs, the master switch, setting validation
+  - log throttling under a flood
+  - exact shared-budget counts under 64 concurrent threads and 40 concurrent requests through the app
+  - documented defaults matching the code and `.env.example`

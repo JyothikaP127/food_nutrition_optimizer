@@ -167,7 +167,7 @@ Deploy `food-intelligence`. The build runs `cd frontend && npm ci && npm run bui
 | **Accounts** | create an account, sign in, sign out, delete the account; the session cookie is `HttpOnly; Secure; SameSite=Lax; Path=/api` (devtools → Application → Cookies) and `document.cookie` is empty |
 | **Favorites / meal plan** | once a recipe source is approved: save a favorite, plan it with servings, reload, check that both persist; sign out and confirm the pages ask you to sign in |
 | **Rewrite behaviour** (not verifiable locally) | API responses arrive through the rewrite with their status codes; check that the backend's security headers are present on `/api/health` |
-| **`TRUSTED_PROXY_HOPS`** | the backend's request logs record `forwarded_entries`, the *number* of X-Forwarded-For entries (never the addresses). For ordinary browser traffic through the rewrite this is the number of Render proxies. Set `TRUSTED_PROXY_HOPS` to that number, if it is higher than 1, and redeploy. Too high lets clients forge their address; too low makes all users share one limit |
+| **`TRUSTED_PROXY_HOPS`** | the request logs record `forwarded_entries`, the *number* of X-Forwarded-For entries (never the addresses). **Don't** set `TRUSTED_PROXY_HOPS` from that count: on Render it differs between the frontend (6) and direct (3) paths, and no entry was shown to identify the visitor (see "Client addresses behind Render's proxies" below). The service-wide budgets protect the service instead |
 
 ## Deployed (C7, 2026-10-14)
 
@@ -179,28 +179,46 @@ Deploy `food-intelligence`. The build runs `cd frontend && npm ci && npm run bui
 | `CSRF_TRUSTED_ORIGINS` | `https://food-intelligence-1ods.onrender.com` (verified live; `render.yaml` updated to match) |
 | Public recipes | 0: every recipe source is pending review (by design) |
 
-### Open issue: client addresses behind Render's proxies (`TRUSTED_PROXY_HOPS`)
-- **The problem:** with `TRUSTED_PROXY_HOPS=1`, the per-client rate limits never trigger in production, either
-  through the frontend's `/api/*` rewrite or directly against the backend (about 35 searches each against a 30/min
-  limit). The last `X-Forwarded-For` entry evidently changes between requests (Render's edge is Cloudflare), so every
-  request looks like a new client.
-- **Still effective:** the per-email login limit (10 per 15 minutes, observed live: attempt 11 → 429).
-- **Unclear from documentation:**
-  - a Render staff reply (2021) says the first `X-Forwarded-For` entry is the client, while a 2024 user report says
-    Render only appends to client-supplied values (so the first entry could be forged);
-  - a community thread reports missing `X-Forwarded-For` on rewrites.
+### Client addresses behind Render's proxies, and the service-wide budgets
+**Confirmed (2026-10-15):** per-visitor rate limits don't work on the frontend path.
+- **The test:** 45 concurrent searches through the frontend, all sent within 52 ms, all returned 200 with the app's
+  `x-request-id`. With one stable key, the 30/min search limit would have refused about 13 of them.
+- **Ruled out:** multiple workers (one uvicorn process) and configuration overrides (no `RATE_LIMIT_*`,
+  `WEB_CONCURRENCY`, `UVICORN_*` or `FORWARDED_ALLOW_IPS` variables). So the key itself, the last `X-Forwarded-For` entry with `TRUSTED_PROXY_HOPS=1`,
+  changes between requests.
+- **Correction:** an earlier C7 check (about 35 *sequential* searches) was reported as proving this. It couldn't:
+  - at the observed 0.3–0.8 s per request, the bucket refills 0.5 tokens per second;
+  - so even a stable key would first get a 429 only after about 36–50 requests.
 
-  So the value must be chosen from observation:
-1. **Enable the diagnostic:** set `LOG_CLIENT_IP_FINGERPRINTS=true` on the backend (Render → Environment) and
-   redeploy. Each request log line then carries salted, per-process fingerprints of the peer address and of
-   `CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP` and every `X-Forwarded-For` entry. They can't be reversed to
-   addresses.
-2. **Make test requests:** from one computer, a few requests to `https://food-intelligence-1ods.onrender.com/api/health`
-   and to `https://food-intelligence-api.onrender.com/api/health`, some with a forged header
-   (`curl -H "X-Forwarded-For: 198.51.100.77" …`).
-3. **Read the logs:** in Render → Logs, the source whose fingerprint stays the **same** across your requests on both
-   paths, and **ignores** the forged header, identifies the visitor. Configure the limiter to use that source, then
-   turn the diagnostic off.
+**No trustworthy per-visitor address is available on the frontend path.**
+- **Chain lengths differ:** `X-Forwarded-For` has 6 entries through the frontend and 3 directly, so no single
+  `TRUSTED_PROXY_HOPS` fits both, and clients can add entries.
+- **The edge headers don't match:** `CF-Connecting-IP` equals `True-Client-IP` on each path, but the value differs
+  between the frontend and direct paths for the same visitor, so on at least one path it is not the visitor.
+  Neither header is trusted.
+- **Forged requests:** requests carrying both a forged `X-Forwarded-For` and `CF-Connecting-IP` got a 403 without the
+  app's `x-request-id`, so most likely from an edge component rather than the app (inferred, not proven). Which
+  component, and how each header is handled on its own, is unknown.
+- **Documentation:** Render documents no client-address header or proxy addresses.
+  - A Render staff reply (2021) says the first `X-Forwarded-For` entry is the client.
+  - A 2024 user report says Render only appends to that header, so the first entry can be forged.
+
+**What protects the service instead (C7):** service-wide budgets per endpoint group (`RATE_LIMIT_SERVICE_*`, see §9).
+- **How they work:** they are shared by all clients and keyed on nothing a client sends, so rotating proxies and
+  forged headers can't escape them.
+- **Per-client limits:** still applied first, and still effective where the address is reliable (locally, or behind
+  a single trusted proxy). On Render they are effectively inert.
+- **Per-email login limit:** unchanged, still bounding guessing against one account.
+
+**To revisit if Render documents a trusted client-address header:** use the temporary diagnostic
+`LOG_CLIENT_IP_FINGERPRINTS=true` (default off). It logs salted, per-process fingerprints of the peer and of
+`CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP` and each `X-Forwarded-For` entry; never addresses. A source may be
+trusted only if all of these hold:
+- its fingerprint is the same across one visitor's requests on **both** paths;
+- it differs for a second network;
+- a forged value is shown to be overwritten.
+
+Turn the diagnostic off afterwards.
 
 ## 9. Security measures and their limits
 
@@ -218,7 +236,28 @@ Deploy `food-intelligence`. The build runs `cd frontend && npm ci && npm run bui
   | accounts (from C5) | 10/min |
   | everything else | 300/min |
 
-  Clients are identified by a salted hash of their address (the salt is random per process), so no address is kept or logged.
+  Clients are identified by a salted hash of their address (the salt is random per process), so no address is kept
+  or logged.
+
+  Every request must also fit a **service-wide budget** for its group, shared by all clients and independent of any
+  address. These budgets are what work on Render (see "Client addresses behind Render's proxies"):
+
+  | Endpoint group | Service-wide budget (`RATE_LIMIT_SERVICE_*`) |
+  |---|---|
+  | search | 240/min |
+  | lookups | 1,200/min |
+  | accounts | 60/min |
+  | everything else | 3,000/min |
+
+  - **Order:** the per-client limit is checked first, so requests it refuses don't use up the shared budget.
+  - **Trade-off:** one client that rotates addresses or arrives through Render's proxies can use up a group's budget.
+    Everyone then gets mostly 429 for that group for as long as the flood lasts; the budget refills fully within a
+    minute after it stops. That is preferred to unbounded database load and unbounded password guessing across
+    accounts.
+  - **Logs:** refusals are logged as `rate_limited` with the group and which limit applied (`client` or `service`),
+    never an address. At most one such line per group and limit every 10 seconds, with `unlogged_since_last`
+    counting the refusals in between, so a flood can't multiply log volume. Every request still has its own
+    `request` line with status 429.
 - **Request limits:** bodies over 64 KiB (declared or streamed) get 413, and URLs over 2,048 characters get 414.
   Query parameters are bounded per endpoint (at most 20 ingredients, 50 results per page, etc.).
 - **Errors:**

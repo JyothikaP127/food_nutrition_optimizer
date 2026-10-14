@@ -294,6 +294,28 @@ def endpoint_group(method: str, path: str) -> str | None:
     return "default"
 
 
+class RejectionLog:
+    """Logs rate-limit refusals without letting a flood multiply log lines: at most one `rate_limited` line per
+    (group, limit) every `interval` seconds, carrying how many refusals were left unlogged since the previous line.
+    Every request still gets its own `request` line (status 429) from HardeningMiddleware. Memory: one entry per
+    (group, limit) pair, so at most 8."""
+
+    def __init__(self, interval: float = 10.0, clock: Callable[[], float] = time.monotonic) -> None:
+        self.interval, self.clock = interval, clock
+        self._state: dict[tuple[str, str], tuple[float, int]] = {}
+        self._lock = threading.Lock()
+
+    def refused(self, group: str, limit: str) -> None:
+        now = self.clock()
+        with self._lock:
+            last, unlogged = self._state.get((group, limit), (float("-inf"), 0))
+            if now - last < self.interval:
+                self._state[(group, limit)] = (last, unlogged + 1)
+                return
+            self._state[(group, limit)] = (now, 0)
+        log.warning("rate_limited", extra={"fields": {"group": group, "limit": limit, "unlogged_since_last": unlogged}})
+
+
 class RateLimitMiddleware:
     def __init__(self, app: ASGIApp, settings: Settings) -> None:
         self.app, self.settings = app, settings
@@ -304,6 +326,14 @@ class RateLimitMiddleware:
             "auth": TokenBucketLimiter(Rate.parse(settings.rate_limit_auth)),
             "default": TokenBucketLimiter(Rate.parse(settings.rate_limit_default)),
         }
+        # One bucket per group for the whole service (see Settings.rate_limit_service_*): needs no client identity
+        self.service_limiters = {
+            "search": TokenBucketLimiter(Rate.parse(settings.rate_limit_service_search), max_keys=1),
+            "lookup": TokenBucketLimiter(Rate.parse(settings.rate_limit_service_lookup), max_keys=1),
+            "auth": TokenBucketLimiter(Rate.parse(settings.rate_limit_service_auth), max_keys=1),
+            "default": TokenBucketLimiter(Rate.parse(settings.rate_limit_service_default), max_keys=1),
+        }
+        self.rejections = RejectionLog()
         self._salt = secrets.token_bytes(16)
 
     def client_key(self, scope: Scope) -> str:
@@ -321,8 +351,14 @@ class RateLimitMiddleware:
         if not self.enabled or group is None:
             await self.app(scope, receive, send)
             return
+        # Per client first: a client already over its own limit doesn't use up the budget everyone shares.
         wait = self.limiters[group].hit(self.client_key(scope))
+        limit = "client"
+        if wait <= 0:
+            wait, limit = self.service_limiters[group].hit("service"), "service"
         if wait > 0:
+            # which limit refused (never the address), rate-limited itself: shows whether the service budget is reached
+            self.rejections.refused(group, limit)
             retry = str(max(1, int(wait + 0.999)))
             start, body = _json_response(
                 429, {"detail": "Too many requests. Please wait a moment and try again."}, [(b"retry-after", retry.encode())]

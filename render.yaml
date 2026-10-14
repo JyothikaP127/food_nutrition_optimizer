@@ -35,7 +35,7 @@ services:
         value: https://food-intelligence-1ods.onrender.com
       - key: ALLOW_UNAPPROVED_RECIPE_SOURCES  # must stay false; the app refuses to start otherwise on Render
         value: "false"
-      - key: TRUSTED_PROXY_HOPS  # Render's proxy appends the client address; confirm after deploy (DEPLOYMENT.md)
+      - key: TRUSTED_PROXY_HOPS  # no value identifies visitors behind Render's proxies; the service-wide budgets protect the API (DEPLOYMENT.md)
         value: "1"
       - key: LOG_FORMAT
         value: json

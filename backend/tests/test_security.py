@@ -271,3 +271,176 @@ def test_the_diagnostic_does_not_change_rate_limiting(trusted_proxy_hops: int) -
         return [c.get("/api/ingredients", params={"q": "ri"}, headers=h).status_code for h in requests]
 
     assert codes(True) == codes(False)
+
+
+# --- C7: service-wide budgets (no trustworthy per-visitor address exists behind Render's proxies) ---------------
+
+def _lookup(c: TestClient, headers: dict[str, str] | None = None) -> int:
+    return c.get("/api/ingredients", params={"q": "ri"}, headers=headers or {}).status_code
+
+
+def test_rotating_last_hop_escapes_the_client_limit_but_not_the_service_budget() -> None:
+    """The production failure: Render's last X-Forwarded-For entry changes per request, so every request got a fresh
+    per-client bucket and nothing was ever limited (45 concurrent searches, all 200)."""
+    c = client_for(make_settings(rate_limit_lookup="2/minute", rate_limit_service_lookup="5/minute",
+                                 trusted_proxy_hops=1), failing_db=True)
+    codes = [_lookup(c, {"X-Forwarded-For": f"203.0.113.7, 10.0.0.{i}"}) for i in range(7)]
+    assert codes == [503] * 5 + [429] * 2  # per-client never triggers (new key each time); the service budget does
+    limited = c.get("/api/ingredients", params={"q": "ri"}, headers={"X-Forwarded-For": "10.0.0.99"})
+    assert int(limited.headers["retry-after"]) >= 1
+    assert limited.json() == {"detail": "Too many requests. Please wait a moment and try again."}
+
+
+@pytest.mark.parametrize("trusted_proxy_hops", [0, 1, 3, 5])  # 5 = the validated maximum
+def test_proxy_chain_length_does_not_change_the_service_budget(trusted_proxy_hops: int) -> None:
+    # frontend path (6 entries), direct path (3 entries), and shorter or missing chains all share one budget
+    chains = ["a, b, c, d, e, f", "x, y, z", "p", "", "q, r, s, t, u, v"]
+    c = client_for(make_settings(rate_limit_service_lookup="4/minute", trusted_proxy_hops=trusted_proxy_hops),
+                   failing_db=True)
+    codes = [_lookup(c, {"X-Forwarded-For": chain} if chain else {}) for chain in chains]
+    assert codes == [503] * 4 + [429]
+
+
+def test_forged_identity_headers_cannot_escape_the_service_budget() -> None:
+    c = client_for(make_settings(rate_limit_service_lookup="3/minute", trusted_proxy_hops=1), failing_db=True)
+    forged = [
+        {"X-Forwarded-For": "198.51.100.1"},
+        {"CF-Connecting-IP": "198.51.100.2", "True-Client-IP": "198.51.100.2"},
+        {"X-Real-IP": "198.51.100.3", "X-Forwarded-For": "198.51.100.3, 198.51.100.4"},
+        {"X-Forwarded-For": "198.51.100.5", "CF-Connecting-IP": "198.51.100.6"},
+    ]
+    assert [_lookup(c, h) for h in forged] == [503, 503, 503, 429]
+
+
+@pytest.mark.parametrize("value", ["", " , ", "not-an-ip", "unknown", "x" * 300, "203.0.113.1:99999, [::1"])
+def test_missing_or_invalid_forwarded_values_are_still_counted(value: str) -> None:
+    c = client_for(make_settings(rate_limit_service_lookup="2/minute", trusted_proxy_hops=1), failing_db=True)
+    assert [_lookup(c, {"X-Forwarded-For": value}) for _ in range(3)] == [503, 503, 429]
+
+
+def test_requests_refused_per_client_do_not_use_up_the_shared_budget() -> None:
+    c = client_for(make_settings(rate_limit_lookup="1/minute", rate_limit_service_lookup="3/minute",
+                                 trusted_proxy_hops=1), failing_db=True)
+    noisy = {"X-Forwarded-For": "203.0.113.1"}
+    assert [_lookup(c, noisy) for _ in range(5)] == [503, 429, 429, 429, 429]  # 1 shared token used, not 5
+    assert _lookup(c, {"X-Forwarded-For": "203.0.113.2"}) == 503
+    assert _lookup(c, {"X-Forwarded-For": "203.0.113.3"}) == 503
+    assert _lookup(c, {"X-Forwarded-For": "203.0.113.4"}) == 429  # now the shared budget (3) is spent
+
+
+def test_service_budgets_are_per_group_and_skip_health_checks() -> None:
+    c = client_for(make_settings(rate_limit_service_lookup="1/minute", rate_limit_service_search="1/minute"),
+                   failing_db=True)
+    assert [_lookup(c), _lookup(c)] == [503, 429]
+    assert c.get("/api/recipes/search", params={"ingredient": "rice"}).status_code == 503  # its own budget
+    assert all(c.get(p).status_code != 429 for p in ("/api/health", "/api/health/ready", "/api/health"))
+
+
+def test_a_flood_of_refusals_logs_one_line_without_addresses(capsys: pytest.CaptureFixture[str]) -> None:
+    c = client_for(make_settings(rate_limit_service_lookup="1/minute", trusted_proxy_hops=1), failing_db=True)
+    for i in range(30):  # 1 allowed, 29 refused
+        _lookup(c, {"X-Forwarded-For": f"203.0.113.{i + 50}"})
+    out = capsys.readouterr().out
+    lines = [json.loads(x) for x in out.splitlines() if '"rate_limited"' in x]
+    assert len(lines) == 1 and lines[0]["group"] == "lookup" and lines[0]["limit"] == "service"
+    assert "203.0.113." not in out  # no address in any log line (request lines included)
+
+
+def test_rejection_log_reports_unlogged_refusals_per_interval(caplog: pytest.LogCaptureFixture) -> None:
+    from app.security import RejectionLog
+
+    now = [0.0]
+    rejections = RejectionLog(interval=10, clock=lambda: now[0])
+    with caplog.at_level("WARNING", logger="app.request"):
+        for t in (0, 1, 2, 3, 10.5, 11, 25):
+            now[0] = t
+            rejections.refused("search", "service")
+        rejections.refused("search", "client")  # another (group, limit) pair has its own interval
+    fields = [r.fields for r in caplog.records if r.getMessage() == "rate_limited"]  # type: ignore[attr-defined]
+    assert [(f["limit"], f["unlogged_since_last"]) for f in fields] == [
+        ("service", 0), ("service", 3), ("service", 1), ("client", 0)]
+
+
+def test_token_bucket_is_exact_under_concurrent_threads() -> None:
+    """The service bucket is one shared key: with a frozen clock, 64 threads hitting it at once get exactly
+    `count` tokens, never more (the lock makes read-modify-write atomic)."""
+    import threading
+
+    limiter = TokenBucketLimiter(Rate.parse("25/minute"), max_keys=1, clock=lambda: 100.0)
+    barrier, allowed, lock = threading.Barrier(64), [], threading.Lock()
+
+    def worker() -> None:
+        barrier.wait()
+        for _ in range(4):
+            ok = limiter.hit("service") == 0
+            with lock:
+                allowed.append(ok)
+
+    threads = [threading.Thread(target=worker) for _ in range(64)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(allowed) == 256 and sum(allowed) == 25
+
+
+def test_concurrent_requests_through_the_app_share_one_service_budget() -> None:
+    """The production failure, concurrently: 40 simultaneous requests, each looking like a new client (rotating last
+    hop, 6-entry chain like the frontend path), against a service budget of 12: exactly 12 pass."""
+    import asyncio
+
+    import httpx
+
+    c = client_for(make_settings(rate_limit_lookup="2/minute", rate_limit_service_lookup="12/minute",
+                                 trusted_proxy_hops=1), failing_db=True)
+
+    async def burst() -> list[int]:
+        transport = httpx.ASGITransport(app=c.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            responses = await asyncio.gather(*(
+                client.get("/api/ingredients", params={"q": "ri"},
+                           headers={"X-Forwarded-For": f"a, b, c, d, e, 10.1.{i}.1"}) for i in range(40)))
+        return [r.status_code for r in responses]
+
+    codes = asyncio.run(burst())
+    assert codes.count(503) == 12 and codes.count(429) == 28  # 503 = allowed through to the (broken) database
+
+
+def test_service_budget_defaults_match_the_documentation() -> None:
+    from app.config import BACKEND_DIR
+
+    s = make_settings()
+    defaults = {"search": s.rate_limit_service_search, "lookups": s.rate_limit_service_lookup,
+                "accounts": s.rate_limit_service_auth, "everything else": s.rate_limit_service_default}
+    assert defaults == {"search": "240/minute", "lookups": "1200/minute", "accounts": "60/minute",
+                        "everything else": "3000/minute"}
+    guide = (BACKEND_DIR.parent / "docs" / "DEPLOYMENT.md").read_text(encoding="utf-8")
+    for group, rate in defaults.items():
+        count = int(rate.split("/")[0])
+        assert f"| {group} | {count:,}/min |" in guide, group
+    example = (BACKEND_DIR / ".env.example").read_text(encoding="utf-8")
+    for name, rate in (("SEARCH", s.rate_limit_service_search), ("LOOKUP", s.rate_limit_service_lookup),
+                       ("AUTH", s.rate_limit_service_auth), ("DEFAULT", s.rate_limit_service_default)):
+        assert f"RATE_LIMIT_SERVICE_{name}={rate}\n" in example
+
+
+def test_disabled_rate_limiting_also_disables_service_budgets() -> None:
+    c = client_for(make_settings(rate_limit_enabled=False, rate_limit_service_lookup="1/minute"), failing_db=True)
+    assert [_lookup(c) for _ in range(3)] == [503, 503, 503]
+
+
+@pytest.mark.parametrize("name", ["rate_limit_service_search", "rate_limit_service_lookup",
+                                  "rate_limit_service_auth", "rate_limit_service_default"])
+@pytest.mark.parametrize("value", ["lots", "0/minute", "-5/minute", "10/day", "10", "/minute", "1.5/minute"])
+def test_service_budget_settings_are_validated(name: str, value: str) -> None:
+    with pytest.raises(ValueError):
+        make_settings(**{name: value})
+
+
+def test_health_options_and_non_api_paths_are_never_limited() -> None:
+    c = client_for(make_settings(rate_limit_default="1/minute", rate_limit_service_default="1/minute",
+                                 rate_limit_service_lookup="1/minute"), failing_db=True)
+    for _ in range(5):
+        assert c.get("/api/health").status_code == 200
+        assert c.get("/api/health/ready").status_code != 429
+        assert c.options("/api/ingredients").status_code != 429

@@ -283,6 +283,9 @@ Middleware order, outermost first:
    `Retry-After`.
    - **Groups:** search 30/min, lookups 120/min, accounts 10/min, others 300/min; health checks are exempt.
    - **Not shared:** counters aren't shared between instances and reset on restart (see DEPLOYMENT.md §9).
+   - **Service-wide budgets (C7):** every group also has a budget shared by all clients and keyed on nothing they
+     send (search 240/min, lookups 1,200/min, accounts 60/min, others 3,000/min). Behind Render's proxies no
+     trustworthy per-visitor address exists on the frontend path, so these are what actually bound load there.
 
 Exception handlers:
 - **Validation errors** (422) list fields without echoing values.
@@ -342,3 +345,4 @@ The error names the setting and never its value. API docs (`/api/docs`) exist on
 | D42 | (C6) Reviews are append-only and store only an evidence *reference* | Auditable history; private correspondence never enters Git, the database, logs or the frontend |
 | D43 | (C6) Wikibooks import in two stages: pinned snapshot (network) → import (offline) | Reproducible imports tied to exact revisions; attribution can always link the revision used |
 | D44 | (C6) Pages with imported text or licence notices are skipped rather than auto-attributed | The extra attribution they need can't be determined reliably by a program |
+| D45 | (C7) Service-wide rate budgets instead of trusting an unproven forwarded header | On Render no header was shown to identify the visitor (6 vs 3 forwarded entries; CF-Connecting-IP differs by path). A budget keyed on nothing the client sends can't be forged; the cost is that one abuser can limit everyone in a group while its flood lasts (refilled within a minute after) |

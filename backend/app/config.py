@@ -83,9 +83,17 @@ class Settings(BaseSettings):
     rate_limit_lookup: str = "120/minute"      # /api/ingredients autocomplete, recipe/food detail and nutrition
     rate_limit_auth: str = "10/minute"         # /api/auth/* (accounts arrive in C5)
     rate_limit_default: str = "300/minute"     # every other /api path (health checks are exempt)
-    # How many proxies in front of the app append to X-Forwarded-For. 0 = use the TCP peer address (local).
-    # On Render the right value must be confirmed after deployment (docs/DEPLOYMENT.md); a value that is too high
-    # lets clients spoof their address, too low makes all users share one limit.
+    # Service-wide budgets per group, shared by ALL clients and keyed on nothing a client sends. Behind Render's
+    # proxies no trustworthy per-visitor address is available on the frontend path (docs/DEPLOYMENT.md), so the
+    # per-client limits above can't be relied on there; these bound the total load and credential guessing instead.
+    rate_limit_service_search: str = "240/minute"
+    rate_limit_service_lookup: str = "1200/minute"
+    rate_limit_service_auth: str = "60/minute"
+    rate_limit_service_default: str = "3000/minute"
+    # How many proxies in front of the app append to X-Forwarded-For, for the PER-CLIENT limits. 0 = use the TCP peer
+    # address (local). Too high lets clients spoof their address; too low makes all users share one limit. On Render
+    # no value identifies visitors (6 entries via the frontend, 3 direct; docs/DEPLOYMENT.md): the per-client limits
+    # are effectively inert there, and the service-wide budgets above are what bound the load.
     trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
     # TEMPORARY diagnostic (off by default): add salted, per-process fingerprints of the peer address and of each
     # client-address header to the request log, to find out which one identifies the visitor behind Render's proxies.
@@ -150,7 +158,9 @@ class Settings(BaseSettings):
             return [" ".join(str(v).lower().split()) for v in value if str(v).strip()]
         return value
 
-    @field_validator("rate_limit_search", "rate_limit_lookup", "rate_limit_auth", "rate_limit_default")
+    @field_validator("rate_limit_search", "rate_limit_lookup", "rate_limit_auth", "rate_limit_default",
+                     "rate_limit_service_search", "rate_limit_service_lookup", "rate_limit_service_auth",
+                     "rate_limit_service_default")
     @classmethod
     def check_rate(cls, value: str) -> str:
         return _rate(value)
