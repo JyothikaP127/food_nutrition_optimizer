@@ -38,14 +38,14 @@ type RequestOptions = {
   /** CSRF token for state-changing requests by a signed-in user (see lib/auth.tsx). */
   csrf?: string | null
   signal?: AbortSignal
-  /** Show the server's own message for 4xx answers. Only for account/meal-plan forms, whose messages are written for
-   * people (e.g. "Email or password is incorrect."); everything else gets the generic messages below. */
+  /** Show the server's own message for 4xx answers (and 502-504 provider failures). Only for endpoints whose messages
+   * are written for people (e.g. "Email or password is incorrect."); everything else gets the generic messages below. */
   serverMessages?: boolean
 }
 
 /** User-safe message for a failed request (see RequestOptions.serverMessages). */
 async function errorMessage(response: Response, serverMessages: boolean): Promise<string> {
-  if (serverMessages && response.status >= 400 && response.status < 500) {
+  if (serverMessages && ((response.status >= 400 && response.status < 500) || [502, 503, 504].includes(response.status))) {
     try {
       const detail = ((await response.json()) as { detail?: unknown }).detail
       if (typeof detail === 'string') return detail
@@ -247,6 +247,84 @@ export function getRecipe(slug: string, signal?: AbortSignal): Promise<RecipeDet
 
 export function getRecipeNutrition(slug: string, servings: number | undefined, signal?: AbortSignal): Promise<RecipeNutrition> {
   return apiGet(`/api/recipes/${encodeURIComponent(slug)}/nutrition`, { servings }, signal)
+}
+
+// --- External recipes: TheMealDB (existing recipes) and Gemini (AI-generated suggestions) -----------
+
+export type ExternalRecipeSummary = {
+  provider: 'themealdb'
+  id: string
+  title: string
+  image_url: string | null
+  category: string | null
+  area: string | null
+  matched_ingredients: string[]
+  provider_url: string
+}
+
+export type MealDbSearchResponse = {
+  query_ingredients: string[]
+  name: string | null
+  results: ExternalRecipeSummary[]
+  full_matches: number
+  attribution: string
+}
+
+export type ExternalRecipeDetail = {
+  provider: 'themealdb'
+  id: string
+  title: string
+  category: string | null
+  area: string | null
+  image_url: string | null
+  tags: string[]
+  ingredients: { position: number; text: string; name: string; measure: string | null; ingredient: string | null }[]
+  instructions: string[]
+  source_url: string | null
+  youtube_url: string | null
+  provider_url: string
+  attribution: string
+  nutrition: RecipeNutrition | null
+}
+
+export type AiRecipe = {
+  id: string
+  title: string
+  cuisine: string | null
+  servings: number | null
+  prep_minutes: number | null
+  cook_minutes: number | null
+  ingredients: { position: number; text: string; ingredient: string | null }[]
+  instructions: string[]
+  nutrition: RecipeNutrition | null
+}
+
+export type AiRecipesResponse = {
+  label: 'AI-generated'
+  provider: 'gemini'
+  model: string
+  notice: string
+  recipes: AiRecipe[]
+}
+
+/** Most ingredients the AI generator accepts (the backend enforces the same limit). */
+export const MAX_AI_INGREDIENTS = 10
+
+export function searchMealDb(ingredients: string[], signal?: AbortSignal): Promise<MealDbSearchResponse> {
+  return apiRequest('GET', '/api/mealdb/search', { query: { ingredient: ingredients.slice(0, 5) }, signal, serverMessages: true })
+}
+
+export function getMealDbRecipe(id: string, signal?: AbortSignal): Promise<ExternalRecipeDetail> {
+  return apiRequest('GET', `/api/mealdb/recipes/${encodeURIComponent(id)}`, { signal, serverMessages: true })
+}
+
+/** Explicit user action only: every call uses the server's AI quota. */
+export function generateAiRecipes(ingredients: string[], signal?: AbortSignal): Promise<AiRecipesResponse> {
+  return apiRequest('POST', '/api/ai/recipes', {
+    body: { ingredients: ingredients.slice(0, MAX_AI_INGREDIENTS), count: 3 },
+    signal,
+    serverMessages: true,
+  })
 }
 
 // --- Accounts ----------------------------------------------------------------------------------

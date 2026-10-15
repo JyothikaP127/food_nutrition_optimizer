@@ -1,6 +1,6 @@
 """Response models for the recipe, ingredient and food APIs."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -133,3 +133,80 @@ class FoodNutritionResponse(BaseModel):
     citation: str
     energy_method: str | None
     nutrients: list[NutrientValue]
+
+
+# --- External recipes: TheMealDB (existing recipes) and Gemini (AI-generated suggestions) -------------------------
+
+class ExternalRecipeSummary(BaseModel):
+    provider: Literal["themealdb"] = "themealdb"
+    id: str
+    title: str
+    image_url: str | None
+    category: str | None
+    area: str | None
+    matched_ingredients: list[str] = Field(description="The user's ingredients this recipe was found under")
+    provider_url: str
+
+
+class MealDbSearchResponse(BaseModel):
+    query_ingredients: list[str]
+    name: str | None
+    results: list[ExternalRecipeSummary]
+    full_matches: int = Field(description="Results that use every query ingredient")
+    attribution: str
+
+
+class ExternalIngredientLine(BaseModel):
+    position: int
+    text: str
+    name: str
+    measure: str | None
+    ingredient: str | None = Field(description="The catalogue ingredient it matched, if any (used for nutrition)")
+
+
+class ExternalRecipeDetail(BaseModel):
+    provider: Literal["themealdb"] = "themealdb"
+    id: str
+    title: str
+    category: str | None
+    area: str | None
+    image_url: str | None
+    tags: list[str]
+    ingredients: list[ExternalIngredientLine]
+    instructions: list[str]
+    source_url: str | None
+    youtube_url: str | None
+    provider_url: str
+    attribution: str
+    nutrition: RecipeNutritionResponse | None = Field(description="Null if nutrition couldn't be calculated right now")
+
+
+class AiRecipeRequest(BaseModel):
+    ingredients: list[Annotated[str, Field(max_length=40)]] = Field(min_length=1, max_length=10)
+    count: int = Field(default=3, ge=1, le=3)
+
+
+class AiIngredientLine(BaseModel):
+    position: int
+    text: str
+    ingredient: str | None
+
+
+class AiRecipe(BaseModel):
+    id: str
+    title: str
+    cuisine: str | None
+    servings: int | None
+    prep_minutes: int | None
+    cook_minutes: int | None
+    ingredients: list[AiIngredientLine]
+    instructions: list[str]
+    nutrition: RecipeNutritionResponse | None
+
+
+class AiRecipesResponse(BaseModel):
+    label: Literal["AI-generated"] = "AI-generated"
+    provider: Literal["gemini"] = "gemini"
+    model: str
+    notice: str
+    recipes: list[AiRecipe]

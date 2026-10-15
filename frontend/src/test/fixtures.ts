@@ -1,6 +1,16 @@
 // API response fixtures shaped exactly like the backend contracts (app/api/schemas.py).
 // These are TEST DATA only: titles are prefixed "Fixture" and never appear in the app.
-import type { ApiNutrient, FoodNutrition, RecipeDetail, RecipeNutrition, RecipeSearchResponse, RecipeSummary } from '../lib/api'
+import type {
+  AiRecipesResponse,
+  ApiNutrient,
+  ExternalRecipeDetail,
+  FoodNutrition,
+  MealDbSearchResponse,
+  RecipeDetail,
+  RecipeNutrition,
+  RecipeSearchResponse,
+  RecipeSummary,
+} from '../lib/api'
 
 export function recipeSummary(overrides: Partial<RecipeSummary> = {}): RecipeSummary {
   return {
@@ -102,5 +112,52 @@ export function foodNutrition(grams: number): FoodNutrition {
     citation: 'U.S. Department of Agriculture, Agricultural Research Service. FoodData Central, 2019. fdc.nal.usda.gov.',
     energy_method: 'energy_kcal',
     nutrients: nutrients({ energy_kcal: Math.round(358 * scale), protein_g: 24 * scale, carbohydrate_g: 63.1 * scale, fat_g: 2.2 * scale, fiber_g: null }),
+  }
+}
+
+export function mealDbSearch(overrides: Partial<MealDbSearchResponse> = {}): MealDbSearchResponse {
+  return {
+    query_ingredients: ['chicken', 'garlic'],
+    name: null,
+    full_matches: 1,
+    attribution: 'Recipe data and imagery: TheMealDB (https://www.themealdb.com/)',
+    results: [
+      { provider: 'themealdb', id: '52772', title: 'Fixture teriyaki chicken', image_url: 'https://www.themealdb.com/images/media/meals/x.jpg',
+        category: 'Chicken', area: 'Japanese', matched_ingredients: ['chicken', 'garlic'], provider_url: 'https://www.themealdb.com/meal/52772' },
+      { provider: 'themealdb', id: '52795', title: 'Fixture chicken handi', image_url: null,
+        category: null, area: null, matched_ingredients: ['chicken'], provider_url: 'https://www.themealdb.com/meal/52795' },
+    ],
+    ...overrides,
+  }
+}
+
+export function externalRecipe(id: string, overrides: Partial<ExternalRecipeDetail> = {}): ExternalRecipeDetail {
+  return {
+    provider: 'themealdb', id, title: 'Fixture teriyaki chicken', category: 'Chicken', area: 'Japanese',
+    image_url: 'https://www.themealdb.com/images/media/meals/x.jpg', tags: ['Meat'],
+    ingredients: [
+      { position: 1, text: '3/4 cup soy sauce', name: 'soy sauce', measure: '3/4 cup', ingredient: null },
+      { position: 2, text: '400 g Chicken Breasts', name: 'Chicken Breasts', measure: '400g', ingredient: 'chicken breast' },
+    ],
+    instructions: ['Preheat oven to 180C.', 'Bake for 30 minutes.'],
+    source_url: 'https://example.org/teriyaki', youtube_url: null, provider_url: `https://www.themealdb.com/meal/${id}`,
+    attribution: 'Recipe data and imagery: TheMealDB (https://www.themealdb.com/)',
+    nutrition: { ...recipeNutrition(`themealdb-${id}`, 1), recipe_servings: null, servings: null,
+                 nutrients: nutrients({ energy_kcal: 660, protein_g: 92, carbohydrate_g: null, fat_g: 28, fiber_g: null }, { status: 'partial', coverage: 0.5 }) },
+    ...overrides,
+  }
+}
+
+export function aiRecipes(overrides: Partial<AiRecipesResponse> = {}): AiRecipesResponse {
+  return {
+    label: 'AI-generated', provider: 'gemini', model: 'gemini-3.5-flash-lite',
+    notice: 'AI-generated suggestions from Google Gemini. They are not verified or tested.',
+    recipes: [
+      { id: 'ai-1', title: 'Fixture garlic chicken stir-fry', cuisine: 'Chinese', servings: 2, prep_minutes: 10, cook_minutes: 15,
+        ingredients: [{ position: 1, text: '300 g chicken', ingredient: 'chicken' }, { position: 2, text: '3 clove garlic', ingredient: null }],
+        instructions: ['Slice the chicken.', 'Stir-fry with garlic.'],
+        nutrition: { ...recipeNutrition('ai-1', 2), nutrients: nutrients({ energy_kcal: 300 }, { status: 'partial', coverage: 0.5 }) } },
+    ],
+    ...overrides,
   }
 }

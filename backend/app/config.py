@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import parse_qs, urlsplit
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -90,6 +90,10 @@ class Settings(BaseSettings):
     rate_limit_service_lookup: str = "1200/minute"
     rate_limit_service_auth: str = "60/minute"
     rate_limit_service_default: str = "3000/minute"
+    # AI recipe generation (POST /api/ai/recipes): each call uses the Gemini free-tier quota, so it is limited much
+    # more strictly than everything else. The service-wide budget is what bounds use on Render.
+    rate_limit_ai: str = "5/minute"
+    rate_limit_service_ai: str = "30/hour"
     # How many proxies in front of the app append to X-Forwarded-For, for the PER-CLIENT limits. 0 = use the TCP peer
     # address (local). Too high lets clients spoof their address; too low makes all users share one limit. On Render
     # no value identifies visitors (6 entries via the frontend, 3 direct; docs/DEPLOYMENT.md): the per-client limits
@@ -99,6 +103,17 @@ class Settings(BaseSettings):
     # client-address header to the request log, to find out which one identifies the visitor behind Render's proxies.
     # Fingerprints can't be reversed to addresses (random salt, regenerated on every start). Turn it off afterwards.
     log_client_ip_fingerprints: bool = False
+
+    # --- External recipe providers (app/providers) -----------------------------------------------------------
+    # TheMealDB (https://www.themealdb.com/api.php). "1" is its public test key, for development and educational
+    # use; a publicly released app should use a supporter key. It appears in request URLs, which are never logged.
+    mealdb_api_key: str = Field(default="1", pattern=r"^[A-Za-z0-9]{1,64}$")
+    mealdb_timeout_seconds: float = Field(default=10.0, gt=0, le=30)
+    # Gemini API (Google AI Studio key). Optional: without a key, AI generation answers 503 "not configured" and
+    # everything else works. SecretStr keeps the key out of reprs, logs and error messages.
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = Field(default="gemini-3.5-flash-lite", pattern=r"^[a-z0-9][a-z0-9.\-]{2,63}$")
+    gemini_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
     max_request_body_bytes: int = Field(default=64 * 1024, ge=1024, le=10 * 1024 * 1024)
     max_url_length: int = Field(default=2048, ge=256, le=16384)
 
@@ -160,7 +175,7 @@ class Settings(BaseSettings):
 
     @field_validator("rate_limit_search", "rate_limit_lookup", "rate_limit_auth", "rate_limit_default",
                      "rate_limit_service_search", "rate_limit_service_lookup", "rate_limit_service_auth",
-                     "rate_limit_service_default")
+                     "rate_limit_service_default", "rate_limit_ai", "rate_limit_service_ai")
     @classmethod
     def check_rate(cls, value: str) -> str:
         return _rate(value)

@@ -418,9 +418,12 @@ def test_service_budget_defaults_match_the_documentation() -> None:
     for group, rate in defaults.items():
         count = int(rate.split("/")[0])
         assert f"| {group} | {count:,}/min |" in guide, group
+    assert s.rate_limit_service_ai == "30/hour" and "| AI recipe generation | 30/hour |" in guide
+    assert s.rate_limit_ai == "5/minute" and "| AI recipe generation | 5/min |" in guide
     example = (BACKEND_DIR / ".env.example").read_text(encoding="utf-8")
     for name, rate in (("SEARCH", s.rate_limit_service_search), ("LOOKUP", s.rate_limit_service_lookup),
-                       ("AUTH", s.rate_limit_service_auth), ("DEFAULT", s.rate_limit_service_default)):
+                       ("AUTH", s.rate_limit_service_auth), ("DEFAULT", s.rate_limit_service_default),
+                       ("AI", s.rate_limit_service_ai)):
         assert f"RATE_LIMIT_SERVICE_{name}={rate}\n" in example
 
 

@@ -41,6 +41,10 @@ services:
         value: json
       - key: LOG_LEVEL
         value: INFO
+      - key: GEMINI_API_KEY  # SECRET, optional: Google AI Studio key for AI recipe suggestions (docs/DEPLOYMENT.md)
+        sync: false
+      - key: GEMINI_MODEL  # a stable model with a free tier (checked 2026-10-15)
+        value: gemini-3.5-flash-lite
 
   # --- Frontend: React/Vite static site ---------------------------------------------------------------------------
   - type: web
@@ -71,7 +75,7 @@ services:
     headers:
       - path: /*
         name: Content-Security-Policy
-        value: "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
+        value: "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://www.themealdb.com; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
       - path: /*
         name: X-Content-Type-Options
         value: nosniff

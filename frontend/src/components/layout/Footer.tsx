@@ -27,6 +27,11 @@ export function Footer() {
                 </Link>
               </li>
             ))}
+            <li>
+              <Link to="/data-sources" className="text-herb-100 hover:text-white hover:underline">
+                Data sources
+              </Link>
+            </li>
           </ul>
         </nav>
 

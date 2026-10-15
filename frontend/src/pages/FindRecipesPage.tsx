@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
+import { ExternalRecipeResults } from '../components/ExternalRecipes'
 import { IngredientInput } from '../components/IngredientInput'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { Chip } from '../components/ui/Chip'
@@ -224,15 +225,23 @@ function SearchForm({ initial, onSubmit }: { initial: RecipeSearch; onSubmit: (s
   )
 }
 
-function Results({
-  applied,
-  onSearch,
-  resultsRef,
-}: {
+type ResultsProps = {
   applied: RecipeSearch
   onSearch: (search: RecipeSearch) => void
   resultsRef: RefObject<HTMLElement | null>
-}) {
+}
+
+/** Our own published collection first, then existing recipes from TheMealDB (and the optional AI action). */
+function Results(props: ResultsProps) {
+  return (
+    <div className="space-y-12">
+      <OwnResults {...props} />
+      {props.applied.ingredients.length > 0 && <ExternalRecipeResults ingredients={props.applied.ingredients} />}
+    </div>
+  )
+}
+
+function OwnResults({ applied, onSearch, resultsRef }: ResultsProps) {
   const offset = (applied.page - 1) * PAGE_SIZE
   const key = applied.ingredients.length ? toSearchParams(applied).toString() : null
   const { state, reload } = useApi(key, (signal) =>
@@ -292,25 +301,10 @@ function Results({
 
   if (data.public_recipe_count === 0) {
     return (
-      <div className="space-y-6">
-        {unknownNotice}
-        <EmptyState
-          icon="utensils"
-          title="Our recipe collection is being expanded"
-          description={
-            <>
-              <p>
-                No recipes are published yet. We only publish recipes once their source has confirmed permission
-                to share them, so this list is empty for now.
-              </p>
-              {data.query_ingredients.length > 0 && (
-                <p className="mt-2 text-sm text-ink-500">Recognised: {data.query_ingredients.join(', ')}.</p>
-              )}
-            </>
-          }
-          actions={<ButtonLink to="/nutrition" variant="secondary">Explore ingredient nutrition</ButtonLink>}
-        />
-      </div>
+      <PreviewNotice title="Our own recipe collection is being expanded">
+        We only publish recipes in our own collection once their source has confirmed permission to share them, so it's
+        empty for now. Existing recipes from TheMealDB are shown below.
+      </PreviewNotice>
     )
   }
 

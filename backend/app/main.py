@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 from app import __version__
-from app.api import auth, foods, health, me, recipes
+from app.api import auth, external, foods, health, me, recipes
 from app.config import Settings, get_settings
 from app.db import DatabaseNotConfiguredError, MalformedDatabaseUrlError
 from app.logging_config import configure_logging
@@ -74,6 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(foods.router, prefix=API_PREFIX)
     app.include_router(auth.router, prefix=API_PREFIX)
     app.include_router(me.router, prefix=API_PREFIX)
+    app.include_router(external.router, prefix=API_PREFIX)
     return app
 
 

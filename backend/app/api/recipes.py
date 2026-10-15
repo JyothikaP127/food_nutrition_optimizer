@@ -22,7 +22,7 @@ from app.api.schemas import (
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.models import Ingredient, Recipe
-from app.nutrition.calculator import calculate_recipe_nutrition
+from app.nutrition.calculator import RecipeNutrition, calculate_recipe_nutrition
 from app.recipes.linking import resolve_terms, term_index
 from app.recipes.matching import SearchFilters, available_filters, search_recipes, staple_ingredient_ids
 from app.recipes.visibility import visible_recipes
@@ -132,16 +132,21 @@ def recipe_nutrition(
     servings: Annotated[int | None, Query(ge=1, le=50)] = None,
 ) -> RecipeNutritionResponse:
     r = _visible_recipe_or_404(session, settings, slug)
-    result = calculate_recipe_nutrition(session, r, servings)
+    return nutrition_response(r.slug, calculate_recipe_nutrition(session, r, servings))
+
+
+def nutrition_response(slug: str, result: RecipeNutrition, extra_notes: tuple[str, ...] = ()) -> RecipeNutritionResponse:
+    """The API form of a nutrition result, for stored recipes and for external ones (app/api/external.py)."""
     notes = ["Values are calculated from USDA FoodData Central for ingredients with a verified food match."]
     if any(n.status != "complete" for n in result.nutrients):
         notes.append("Some ingredients couldn't be quantified or matched, so affected totals are partial (see coverage).")
     if any(n.estimated for n in result.nutrients):
         notes.append("Household measures (cup, tbsp, tsp) were converted with USDA portion weights, so these values are estimates.")
-    if r.servings is None:
+    if result.recipe_servings is None:
         notes.append("The recipe doesn't state its number of servings, so per-serving values aren't available.")
+    notes.extend(extra_notes)
     return RecipeNutritionResponse(
-        slug=r.slug, recipe_servings=result.recipe_servings, servings=result.requested_servings,
+        slug=slug, recipe_servings=result.recipe_servings, servings=result.requested_servings,
         nutrients=[
             NutrientValue(
                 key=n.key, label=n.label, unit=n.unit, total=_round(n.total, 0 if n.unit == "kcal" else 1),

@@ -28,6 +28,7 @@ def test_no_secret_values_in_the_blueprint() -> None:
     text = (REPO / "render.yaml").read_text(encoding="utf-8")
     assert not re.search(r"postgres(ql)?(\+psycopg)?://[^\s:/]+:[^\s@]+@", text)  # no credentials anywhere
     assert env(API)["DATABASE_URL"] == {"key": "DATABASE_URL", "sync": False}
+    assert env(API)["GEMINI_API_KEY"] == {"key": "GEMINI_API_KEY", "sync": False}  # entered in the dashboard only
     for name in ("MIGRATION_DATABASE_URL", "TEST_DATABASE_URL"):  # never given to the running service
         assert name not in env(API)
 
@@ -51,6 +52,7 @@ def test_blueprint_backend_environment_is_a_valid_production_configuration() -> 
     assert settings.environment == "production" and settings.deployed
     assert settings.cors_origins == [] and not settings.allow_unapproved_recipe_sources
     assert settings.trusted_proxy_hops == 1 and settings.cookie_secure
+    assert settings.gemini_model == "gemini-3.5-flash-lite" and settings.gemini_api_key is None  # the key is never in the file
     # the static site's actual Render URL (Render added the "-1ods" suffix; verified live in C7)
     assert settings.csrf_trusted_origins == ["https://food-intelligence-1ods.onrender.com"]
 
@@ -83,6 +85,8 @@ def test_static_site_security_headers() -> None:
     for directive in ("default-src 'self'", "script-src 'self'", "connect-src 'self'", "object-src 'none'",
                       "frame-ancestors 'none'", "base-uri 'self'"):
         assert directive in csp
+    img_src = next(d for d in csp.split(";") if d.strip().startswith("img-src")).split()[1:]
+    assert img_src == ["'self'", "data:", "https://www.themealdb.com"]  # TheMealDB thumbnails, nothing else external
     assert headers["X-Content-Type-Options"] == "nosniff" and headers["X-Frame-Options"] == "DENY"
     assert headers["Referrer-Policy"] and headers["Strict-Transport-Security"].startswith("max-age=")
 

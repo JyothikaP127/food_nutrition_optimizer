@@ -939,3 +939,79 @@ Nothing implemented yet: no schema, no imports, no cloud resources.
   - log throttling under a flood
   - exact shared-budget counts under 64 concurrent threads and 40 concurrent requests through the app
   - documented defaults matching the code and `.env.example`
+
+---
+
+## Session 20: 2026-10-15: TheMealDB recipes and Gemini suggestions
+
+**Goal:** real existing recipes in ingredient searches, plus optional AI suggestions, without touching the stored
+collection, its publication gate or the Mendeley batch.
+
+**Provider checks (official pages, 2026-10-15):**
+- **TheMealDB:**
+  - free v1 endpoints `filter.php?i=` (one ingredient), `search.php?s=`, `lookup.php?i=`; the multi-ingredient filter
+    is premium;
+  - credit "Recipe data and imagery: TheMealDB", link to `/meal/{id}`, no scraping;
+  - test key "1" for development and educational use.
+- **Gemini:**
+  - the pricing page lists `gemini-3.5-flash-lite` (stable) with a free tier;
+  - the models page recommends 3.5 Flash-Lite for fast, cost-efficient work, and new projects away from 2.5;
+  - free-tier rate limits are shown only in AI Studio.
+
+**Backend:**
+- **`app/providers/http.py`:** standard-library JSON client, no new dependency. Errors carry only a kind and status,
+  never URLs, headers or keys.
+- **`app/providers/mealdb.py`:**
+  - parsing tolerates missing or unsafe fields: images only from TheMealDB's host, links only http(s), "STEP n"
+    labels dropped;
+  - singular/plural variants; at most 5 ingredients and 24 results;
+  - ranking by ingredient overlap, deduplicated by meal id.
+- **`app/providers/gemini.py`:**
+  - input validation (at most 10 words of up to 40 letters each, no digits or symbols) and a prompt that treats the
+    list as data;
+  - JSON-schema request with the key in the `x-goog-api-key` header;
+  - Pydantic validation that drops invalid recipes and deduplicates titles;
+  - blocked, malformed and truncated answers handled.
+- **`app/recipes/adhoc.py`:** nutrition for unstored recipes through the unchanged USDA calculator.
+- **`app/api/external.py`:**
+  - `GET /api/mealdb/search`, `GET /api/mealdb/recipes/{id}` (with nutrition), `POST /api/ai/recipes`;
+  - provider failures become friendly 422/502/503/504 messages;
+  - a recipe still shows if nutrition can't be calculated.
+- **Rate limits:** a new `ai` group, 5/min per client and **30/hour for the whole service**; TheMealDB search uses
+  the search group and details the lookup group.
+- **Settings:** `GEMINI_API_KEY` (`SecretStr`, optional), `GEMINI_MODEL`, `MEALDB_API_KEY` (default "1"), timeouts.
+
+**Frontend:**
+- **Find Recipes:** our own collection first (a compact notice while it's empty), then **Recipes from TheMealDB**
+  (image, "From TheMealDB", matched ingredients, credit).
+- **AI action:** only when fewer than 3 results use every ingredient, an explicit **Generate recipes with AI**
+  action. Its results are held in page state only, so a refresh never calls the AI. They are labelled
+  **AI-generated**, with ingredients, steps and estimated nutrition.
+- **`/recipes/themealdb/:id`:** a recipe page with links to TheMealDB, the original source and the video.
+- **Shared components:** `NutritionDetails` and `RecipeFact`, extracted from the stored-recipe page (unchanged
+  behaviour).
+- **Data sources page:** now credits TheMealDB, explains AI suggestions.
+
+**Deployment:**
+- **`render.yaml`:** `GEMINI_API_KEY` (`sync: false`) and `GEMINI_MODEL`; the CSP `img-src` allows
+  `https://www.themealdb.com`.
+- **Docs:** setup steps in DEPLOYMENT.md.
+
+**Tests:** all provider calls are faked.
+- TheMealDB parsing, ranking and deduplication.
+- Gemini validation, request shape and failures (quota, auth, timeout, malformed, blocked, missing key).
+- Rate limits.
+- The new pages and the explicit AI action.
+
+**Live Gemini check (owner's key in `backend/.env`, never printed):**
+- **First request:** `gemini-3.5-flash-lite` answered 400 INVALID_ARGUMENT. Probes with tiny prompts showed that
+  `responseJsonSchema` itself is accepted; the numeric and length bounds (`minimum`, `maximum`, `minItems`,
+  `maxItems`) in our schema were the cause.
+- **Fix:** those bounds were removed from the schema sent; the same limits stay in its descriptions and are enforced
+  by the Pydantic models. A test keeps them out of the schema.
+- **After the fix:** one real request (3 ingredients, 1 recipe; 375 tokens) finished with `STOP`, passed validation,
+  and through `POST /api/ai/recipes` (the saved response replayed, no extra request) came back labelled
+  AI-generated, with nutrition marked partial where lines couldn't be matched or converted.
+
+**Not done here:** no push, Render change or production write. TheMealDB's live API was checked with a few free
+requests, independently of Gemini.

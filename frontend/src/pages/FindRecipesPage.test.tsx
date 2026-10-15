@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
-import { FILTERS, recipeSummary, searchResponse } from '../test/fixtures'
+import { FILTERS, mealDbSearch, recipeSummary, searchResponse } from '../test/fixtures'
 import { json, mockApi } from '../test/mockApi'
 import { renderRoutes } from '../test/render'
 import FindRecipesPage from './FindRecipesPage'
@@ -40,9 +40,11 @@ describe('Find Recipes', () => {
       '/api/recipes/filters': () => ({ cuisines: [], courses: [], diets: [] }),
       '/api/ingredients': () => [],
       '/api/recipes/search': () => searchResponse({ total: 0, results: [], public_recipe_count: 0 }),
+      '/api/mealdb/search': () => mealDbSearch({ results: [] }),
     })
     renderAt('/recipes?ingredient=onion')
-    expect(await screen.findByRole('heading', { name: 'Our recipe collection is being expanded' })).toBeInTheDocument()
+    expect(await screen.findByText('Our own recipe collection is being expanded')).toBeInTheDocument()
+    expect(screen.getByText(/Existing recipes from TheMealDB are shown below/)).toBeInTheDocument()
     expect(screen.getByText('Cuisine and diet filters appear once published recipes are available.')).toBeInTheDocument()
   })
 
@@ -62,6 +64,7 @@ describe('Find Recipes', () => {
       '/api/recipes/filters': () => FILTERS,
       '/api/ingredients': () => [],
       '/api/recipes/search': () => (++attempt === 1 ? json({ detail: 'x' }, 500) : searchResponse()),
+      '/api/mealdb/search': () => mealDbSearch({ results: [] }),
     })
     const user = userEvent.setup()
     renderAt('/recipes?ingredient=onion')

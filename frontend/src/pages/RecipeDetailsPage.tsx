@@ -1,28 +1,17 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { FavoriteButton } from '../components/FavoriteButton'
-import { NutritionPanel } from '../components/NutritionPanel'
+import { NutritionDetails } from '../components/NutritionDetails'
+import { Fact } from '../components/RecipeFact'
 import { ServingControl } from '../components/ServingControl'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { Chip } from '../components/ui/Chip'
 import { Container } from '../components/ui/Container'
-import { Icon, type IconName } from '../components/ui/Icon'
-import { EmptyState, ErrorState, PageLoader, PreviewNotice, Spinner } from '../components/ui/States'
+import { Icon } from '../components/ui/Icon'
+import { EmptyState, ErrorState, PageLoader, Spinner } from '../components/ui/States'
 import { getRecipe, getRecipeNutrition, type RecipeDetail, type RecipeNutrition } from '../lib/api'
 import { cardClasses, cn } from '../lib/styles'
 import { useApi } from '../lib/useApi'
-
-const NUTRITION_LINE_LABELS: Record<string, string> = {
-  ok: 'Counted',
-  optional: 'Optional, not counted',
-  unrecognized_ingredient: 'Not in our ingredient list',
-  no_verified_food: 'No verified nutrition data',
-  no_quantity: 'No quantity given',
-  quantity_range: 'Quantity is a range',
-  unit_not_convertible: "Unit can't be converted to grams",
-  ambiguous_portion: 'USDA portion weights disagree',
-  to_taste: '"To taste", not quantified',
-}
 
 export default function RecipeDetailsPage() {
   const { recipeId = '' } = useParams()
@@ -196,51 +185,7 @@ function NutritionSection({
           <button type="button" onClick={reload} className="font-semibold underline">Try again</button>
         </p>
       )}
-      {data && (
-        <>
-          {data.servings !== null ? (
-            <NutritionPanel className="mt-4" nutrients={data.nutrients} field="per_serving" basis={`Per serving (recipe made for ${data.servings})`} />
-          ) : (
-            <NutritionPanel className="mt-4" nutrients={data.nutrients} field="total" basis="Whole recipe (servings not stated by the source)" />
-          )}
-          {data.notes.length > 0 && (
-            <PreviewNotice title="How these values were calculated" className="mt-5">
-              <ul className="list-disc space-y-1 pl-4">
-                {data.notes.map((n) => (
-                  <li key={n}>{n}</li>
-                ))}
-              </ul>
-            </PreviewNotice>
-          )}
-          <details className="mt-4 text-sm">
-            <summary className="cursor-pointer font-semibold text-herb-700">Ingredient-by-ingredient breakdown</summary>
-            <ul className="mt-3 divide-y divide-ink-100">
-              {data.lines.map((ln) => (
-                <li key={ln.position} className="flex flex-wrap justify-between gap-2 py-2">
-                  <span className="text-ink-800">{ln.text}</span>
-                  <span className="text-ink-500">
-                    {NUTRITION_LINE_LABELS[ln.status] ?? ln.status}
-                    {ln.grams !== null && ` · ${ln.grams} g${ln.grams_method === 'mass_unit' ? '' : ' (estimated)'}`}
-                    {ln.food && ` · USDA: ${ln.food}`}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </details>
-        </>
-      )}
+      {data && <NutritionDetails data={data} />}
     </section>
-  )
-}
-
-function Fact({ icon, label, value }: { icon: IconName; label: string; value: string }) {
-  return (
-    <div className="rounded-2xl bg-cream-100 p-3 sm:p-4">
-      <dt className="flex items-center gap-1.5 text-xs font-semibold text-ink-600 sm:text-sm">
-        <Icon name={icon} className="h-4 w-4 text-herb-700" />
-        {label}
-      </dt>
-      <dd className="mt-1 font-display text-xl font-semibold text-ink-900 sm:text-2xl">{value}</dd>
-    </div>
   )
 }

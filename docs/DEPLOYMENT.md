@@ -68,6 +68,9 @@ production is populated"). Never restore a local dump there: local databases con
 | `SESSION_COOKIE_SECURE` | backend | no | leave unset (automatically `Secure` in production; `false` is refused) |
 | `LOG_FORMAT` / `LOG_LEVEL` | backend | no | `json` / `INFO` (`DEBUG` is refused) |
 | `RATE_LIMIT_*`, `MAX_REQUEST_BODY_BYTES`, `MAX_URL_LENGTH` | backend | no | defaults (see `backend/.env.example`) |
+| `GEMINI_API_KEY` | backend | **yes** (`sync: false`, entered in the Dashboard) | Google AI Studio key for AI recipe suggestions. Optional: without it the AI action answers "isn't set up" and everything else works |
+| `GEMINI_MODEL` | backend | no | `gemini-3.5-flash-lite` (stable, free tier; checked 2026-10-15) |
+| `MEALDB_API_KEY` | backend | no (test key) | leave unset: the default `1` is TheMealDB's test key for development and educational use. A supporter key would be secret |
 | `PYTHON_VERSION` | backend | no | `3.11.9` (the version the project is tested with) |
 | `NODE_VERSION` | frontend | no | `24.19.0` (package.json `engines`: `>=22.22.0 <25`) |
 | `VITE_API_BASE_URL` | frontend | no | empty (same-origin). Values are built into public JavaScript: never put secrets in `VITE_*` |
@@ -81,6 +84,37 @@ production is populated"). Never restore a local dump there: local databases con
 - `CSRF_TRUSTED_ORIGINS` is not set explicitly to `https://` frontend origins, or `SESSION_COOKIE_SECURE=false`
 - `TEST_DATABASE_URL` is set
 - unapproved recipe sources are enabled
+
+## AI recipe suggestions and TheMealDB (2026-10-15)
+
+**TheMealDB** needs no setup: the backend calls its free API with the test key `1`.
+- **Terms:** the provider's terms describe that key as for development and educational use, and ask publicly
+  released apps to use a production (supporter) key. This coursework demonstration relies on the educational use.
+- **Wider release:** for anything beyond that, get a key at https://www.themealdb.com/api.php and set
+  `MEALDB_API_KEY`.
+
+**Gemini** (optional) needs a key:
+1. **Create the key:** sign in at https://aistudio.google.com/apikey with a Google account and create an API key.
+   Check in AI Studio that the project is on the **free tier**; adding billing moves it to paid usage.
+2. **Keep it private:** don't paste it into chat, code, commits or `VITE_*` variables.
+   - **Locally:** add `GEMINI_API_KEY=…` to `backend/.env` (git-ignored).
+   - **On Render:** `food-intelligence-api` → **Environment** → add `GEMINI_API_KEY` with the key as its value. It's
+     declared `sync: false` in `render.yaml`, so the Blueprint never contains it.
+3. **Model:** `GEMINI_MODEL` is `gemini-3.5-flash-lite` by default. Change it only to another model listed with a
+   free tier at https://ai.google.dev/gemini-api/docs/pricing.
+4. **Deploy and check:** search the live site with ingredients that have few TheMealDB matches, press **Generate
+   recipes with AI** once, and check the results are labelled AI-generated.
+   - **Without a key:** the message is "AI recipe generation isn't set up on this server."
+   - **Quota used up:** "The free AI quota is used up for now…"
+5. **Your exact free limits:** they are shown in AI Studio (the rate-limit docs page lists none). Daily quotas reset
+   at midnight Pacific time. The app allows at most 30 generations per hour for the whole service (and 5 per minute
+   per client), so one person can't burn through the quota. Each generation is one Gemini request.
+
+**What is sent and stored:** only the ingredient names are sent to Gemini. Google's pricing page says free-tier
+content may be used to improve Google's products. Nothing generated, and nothing from TheMealDB, is stored.
+
+**CSP:** the static site's `img-src` allows `https://www.themealdb.com` for recipe thumbnails. No other external
+source is allowed, and the browser never contacts Gemini or TheMealDB directly: the backend does.
 
 ## 4. Provision the database before the backend's first deploy (owner, ~5 minutes)
 
@@ -234,6 +268,7 @@ Turn the diagnostic off afterwards.
   | search | 30/min |
   | lookups | 120/min |
   | accounts (from C5) | 10/min |
+  | AI recipe generation | 5/min |
   | everything else | 300/min |
 
   Clients are identified by a salted hash of their address (the salt is random per process), so no address is kept
@@ -247,6 +282,7 @@ Turn the diagnostic off afterwards.
   | search | 240/min |
   | lookups | 1,200/min |
   | accounts | 60/min |
+  | AI recipe generation | 30/hour |
   | everything else | 3,000/min |
 
   - **Order:** the per-client limit is checked first, so requests it refuses don't use up the shared budget.

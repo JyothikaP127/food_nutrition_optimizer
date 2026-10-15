@@ -284,6 +284,36 @@ unmatched (no `ingredient_id`) until a mapping is verified.
 - **Visibility:** the source's permission review is `pending` until the owner accepts the share-alike obligations
   ([SOURCE_REVIEW.md](SOURCE_REVIEW.md)), so nothing is public.
 
+## 3a. TheMealDB (existing recipes, live API, 2026-10-15)
+
+- **What:** an international recipe database (not only Indian) with a free JSON API:
+  https://www.themealdb.com/api.php.
+- **Endpoints used (free v1 only):**
+  - `filter.php?i=` once per ingredient (up to 5);
+  - `search.php?s=` by name;
+  - `lookup.php?i=` for details.
+  The multi-ingredient filter is premium and is not used: the backend ranks the union of per-ingredient results by
+  ingredient overlap.
+- **Terms** (TheMealDB's AGENTS.md and API page, checked 2026-10-15):
+  - use the official API, never scrape the site;
+  - credit "Recipe data and imagery: TheMealDB" and link each meal to `https://www.themealdb.com/meal/{id}`;
+  - use the image URL the API returns.
+- **Test key:** "1" is for development and educational use; publicly released apps should obtain a production key.
+- **What the site does:** search cards and recipe pages say "From TheMealDB", link to TheMealDB and the original
+  source when listed, and carry the credit line. Nothing is stored or cached; the publication gate for our own
+  collection is unaffected.
+- **Unverified:** whether every TheMealDB recipe or image carries further third-party rights (the terms say records
+  "may carry their own attribution or licensing metadata"; the API returns no licence field).
+
+## 3b. Gemini (AI-generated suggestions, on request only)
+
+- **Model:** `gemini-3.5-flash-lite` via `generateContent` with a JSON schema. It is stable and has a free tier
+  (https://ai.google.dev/gemini-api/docs/pricing, updated 2026-10-15).
+- **Output:** up to 3 recipes per explicit request, validated with Pydantic, labelled **AI-generated**, never stored,
+  never described as verified or sourced. The model is asked for no nutrition; nutrition is calculated by us from
+  USDA data where ingredients and quantities allow, and marked partial otherwise.
+- **Data sent:** ingredient names only. Free-tier content may be used by Google to improve its products.
+
 ## 4. Recipes written by the user: optional
 Supported as a separate source (e.g. `code = 'user_authored'`, `approved`), but not required.
 

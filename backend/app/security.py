@@ -289,7 +289,11 @@ def endpoint_group(method: str, path: str) -> str | None:
         return "search"
     if path in ("/api/auth/login", "/api/auth/register", "/api/auth/delete-account"):
         return "auth"  # password checks: the strictest limit (/api/auth/me runs on every page load: default group)
-    if path == "/api/ingredients" or path.startswith(("/api/recipes/", "/api/foods/")):
+    if path == "/api/ai/recipes":
+        return "ai"  # each call spends Gemini quota: the strictest limits
+    if path == "/api/mealdb/search":
+        return "search"
+    if path == "/api/ingredients" or path.startswith(("/api/recipes/", "/api/foods/", "/api/mealdb/")):
         return "lookup"
     return "default"
 
@@ -298,7 +302,7 @@ class RejectionLog:
     """Logs rate-limit refusals without letting a flood multiply log lines: at most one `rate_limited` line per
     (group, limit) every `interval` seconds, carrying how many refusals were left unlogged since the previous line.
     Every request still gets its own `request` line (status 429) from HardeningMiddleware. Memory: one entry per
-    (group, limit) pair, so at most 8."""
+    (group, limit) pair, so at most 10."""
 
     def __init__(self, interval: float = 10.0, clock: Callable[[], float] = time.monotonic) -> None:
         self.interval, self.clock = interval, clock
@@ -325,6 +329,7 @@ class RateLimitMiddleware:
             "lookup": TokenBucketLimiter(Rate.parse(settings.rate_limit_lookup)),
             "auth": TokenBucketLimiter(Rate.parse(settings.rate_limit_auth)),
             "default": TokenBucketLimiter(Rate.parse(settings.rate_limit_default)),
+            "ai": TokenBucketLimiter(Rate.parse(settings.rate_limit_ai)),
         }
         # One bucket per group for the whole service (see Settings.rate_limit_service_*): needs no client identity
         self.service_limiters = {
@@ -332,6 +337,7 @@ class RateLimitMiddleware:
             "lookup": TokenBucketLimiter(Rate.parse(settings.rate_limit_service_lookup), max_keys=1),
             "auth": TokenBucketLimiter(Rate.parse(settings.rate_limit_service_auth), max_keys=1),
             "default": TokenBucketLimiter(Rate.parse(settings.rate_limit_service_default), max_keys=1),
+            "ai": TokenBucketLimiter(Rate.parse(settings.rate_limit_service_ai), max_keys=1),
         }
         self.rejections = RejectionLog()
         self._salt = secrets.token_bytes(16)

@@ -2,6 +2,8 @@ import { createBrowserRouter } from 'react-router'
 import { AppLayout } from './components/layout/AppLayout'
 import {
   AccountPage,
+  DataSourcesPage,
+  ExternalRecipePage,
   FavoritesPage,
   FindRecipesPage,
   HomePage,
@@ -24,6 +26,7 @@ export const router = createBrowserRouter([
         children: [
           { index: true, element: <HomePage /> },
           { path: 'recipes', element: <FindRecipesPage /> },
+          { path: 'recipes/themealdb/:mealId', element: <ExternalRecipePage /> },
           { path: 'recipes/:recipeId', element: <RecipeDetailsPage /> },
           { path: 'nutrition', element: <NutritionExplorerPage /> },
           { path: 'meal-planner', element: <MealPlannerPage /> },
@@ -31,6 +34,7 @@ export const router = createBrowserRouter([
           { path: 'sign-in', element: <SignInPage /> },
           { path: 'register', element: <RegisterPage /> },
           { path: 'account', element: <AccountPage /> },
+          { path: 'data-sources', element: <DataSourcesPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],
       },
