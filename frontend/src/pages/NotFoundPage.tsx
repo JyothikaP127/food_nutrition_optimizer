@@ -6,7 +6,7 @@ import { Icon } from '../components/ui/Icon'
 export default function NotFoundPage() {
   return (
     <Container className="flex flex-col items-center py-20 text-center sm:py-28">
-      <title>Page not found · Food Intelligence</title>
+      <title>Page not found · Little Kitchen</title>
       <BowlIllustration className="w-48" />
       <p className="mt-6 font-display text-6xl font-semibold text-paprika-600">404</p>
       <h1 className="mt-2 font-display text-3xl font-semibold text-ink-900 sm:text-4xl">This page isn't on the menu</h1>

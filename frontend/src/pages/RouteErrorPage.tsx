@@ -14,7 +14,7 @@ export default function RouteErrorPage() {
 
   return (
     <Container className="py-16">
-      <title>Something went wrong · Food Intelligence</title>
+      <title>Something went wrong · Little Kitchen</title>
       <ErrorState
         title="Something went wrong"
         description={description}

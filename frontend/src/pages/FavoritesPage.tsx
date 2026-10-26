@@ -41,7 +41,7 @@ export default function FavoritesPage() {
 
   return (
     <>
-      <title>Favorites · Food Intelligence</title>
+      <title>Favorites · Little Kitchen</title>
       <PageHeader
         eyebrow="Your collection"
         icon="heart"

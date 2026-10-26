@@ -17,7 +17,7 @@ function ExternalLink({ href, children, rel }: { href: string; children: ReactNo
 export default function DataSourcesPage() {
   return (
     <>
-      <title>Data sources · Food Intelligence</title>
+      <title>Data sources · Little Kitchen</title>
       <PageHeader
         eyebrow="About"
         icon="info"

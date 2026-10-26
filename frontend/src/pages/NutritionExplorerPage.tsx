@@ -40,7 +40,7 @@ export default function NutritionExplorerPage() {
 
   return (
     <>
-      <title>Nutrition explorer · Food Intelligence</title>
+      <title>Nutrition explorer · Little Kitchen</title>
       <PageHeader
         eyebrow="Nutrition"
         icon="chart"

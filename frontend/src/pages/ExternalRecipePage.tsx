@@ -20,7 +20,7 @@ export default function ExternalRecipePage() {
     const notFound = state.httpStatus === 404
     return (
       <Container className="py-16">
-        <title>{notFound ? 'Recipe not found' : 'Recipe unavailable'} · Food Intelligence</title>
+        <title>{notFound ? 'Recipe not found' : 'Recipe unavailable'} · Little Kitchen</title>
         {notFound ? (
           <EmptyState
             headingLevel="h1"
@@ -46,7 +46,7 @@ export default function ExternalRecipePage() {
 function ExternalRecipeView({ recipe }: { recipe: ExternalRecipeDetail }) {
   return (
     <>
-      <title>{`${recipe.title} · Food Intelligence`}</title>
+      <title>{`${recipe.title} · Little Kitchen`}</title>
       <Container className="py-8 sm:py-10">
         <Link to="/recipes" className="inline-flex items-center gap-1.5 text-sm font-semibold text-herb-700 hover:underline">
           <Icon name="arrowLeft" className="h-4 w-4" />
@@ -152,7 +152,7 @@ function ExternalRecipeView({ recipe }: { recipe: ExternalRecipeDetail }) {
             <a href="https://www.themealdb.com/" target="_blank" rel="noopener noreferrer" className="underline">
               TheMealDB
             </a>
-            . Shown as provided; ingredient quantities were parsed by Food Intelligence to estimate nutrition.
+            . Shown as provided; ingredient quantities were parsed by Little Kitchen to estimate nutrition.
           </p>
         </aside>
       </Container>

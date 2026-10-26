@@ -34,7 +34,7 @@ export default function FindRecipesPage() {
 
   return (
     <>
-      <title>Find recipes · Food Intelligence</title>
+      <title>Find recipes · Little Kitchen</title>
       <PageHeader
         eyebrow="Recipe discovery"
         icon="search"

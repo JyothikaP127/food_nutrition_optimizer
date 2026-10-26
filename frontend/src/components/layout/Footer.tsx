@@ -45,7 +45,7 @@ export function Footer() {
 
       <div className="border-t border-herb-800">
         <Container className="flex flex-col gap-2 py-6 text-xs text-herb-200 sm:flex-row sm:justify-between">
-          <p>© {CURRENT_YEAR} Food Intelligence</p>
+          <p>© {CURRENT_YEAR} Little Kitchen</p>
           <p>Nutrition information is general guidance, not medical advice.</p>
         </Container>
       </div>

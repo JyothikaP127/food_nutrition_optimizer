@@ -149,7 +149,7 @@ export default function MealPlannerPage() {
 
   return (
     <>
-      <title>Meal planner · Food Intelligence</title>
+      <title>Meal planner · Little Kitchen</title>
       <PageHeader
         eyebrow="Planning"
         icon="calendar"

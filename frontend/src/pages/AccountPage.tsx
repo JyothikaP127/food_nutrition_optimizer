@@ -44,7 +44,7 @@ export default function AccountPage() {
 
   return (
     <>
-      <title>Your account · Food Intelligence</title>
+      <title>Your account · Little Kitchen</title>
       <PageHeader eyebrow="Your account" icon="users" title="Account" description="Manage how you're signed in." />
       <Container className="py-10 sm:py-12">
         {state.status === 'loading' && <PageLoader label="Checking your account…" />}

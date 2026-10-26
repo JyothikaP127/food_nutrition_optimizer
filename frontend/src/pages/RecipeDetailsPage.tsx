@@ -22,7 +22,7 @@ export default function RecipeDetailsPage() {
     const notFound = state.httpStatus === 404
     return (
       <Container className="py-16">
-        <title>{notFound ? 'Recipe not found' : 'Recipe unavailable'} · Food Intelligence</title>
+        <title>{notFound ? 'Recipe not found' : 'Recipe unavailable'} · Little Kitchen</title>
         {notFound ? (
           <EmptyState
             headingLevel="h1"
@@ -50,7 +50,7 @@ function RecipeView({ recipe }: { recipe: RecipeDetail }) {
   const [servings, setServings] = useState(recipe.servings ?? 1)
   return (
     <>
-      <title>{`${recipe.title} · Food Intelligence`}</title>
+      <title>{`${recipe.title} · Little Kitchen`}</title>
       <Container className="py-8 sm:py-10">
         <Link to="/recipes" className="inline-flex items-center gap-1.5 text-sm font-semibold text-herb-700 hover:underline">
           <Icon name="arrowLeft" className="h-4 w-4" />

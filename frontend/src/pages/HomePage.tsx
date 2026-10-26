@@ -68,7 +68,7 @@ export default function HomePage() {
 
   return (
     <>
-      <title>Food Intelligence · Cook with what you have</title>
+      <title>Little Kitchen · Cook with what you have</title>
 
       {/* Hero */}
       <section className="relative overflow-hidden bg-cream-100">
@@ -83,8 +83,7 @@ export default function HomePage() {
               Cook something good with what you <span className="text-herb-700 italic">already have</span>.
             </h1>
             <p className="mt-5 max-w-xl text-lg text-ink-600">
-              Food Intelligence turns the ingredients in your kitchen into recipe ideas, shows the nutrition behind
-              every dish and helps you plan your meals for the week.
+              Little Kitchen turns your ingredients into recipe ideas, nutrition insights, and meal plans.
             </p>
 
             <form onSubmit={handleSubmit} className={cn(cardClasses, 'mt-8 p-4 sm:p-5')} role="search">

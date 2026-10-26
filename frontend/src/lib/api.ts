@@ -77,7 +77,7 @@ async function apiRequest<T>(method: string, path: string, options: RequestOptio
     })
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error
-    throw new ApiError(0, "Can't reach the Food Intelligence service. Check your connection and try again.")
+    throw new ApiError(0, "Can't reach the Little Kitchen service. Check your connection and try again.")
   }
   if (!response.ok) throw new ApiError(response.status, await errorMessage(response, options.serverMessages ?? false))
   if (response.status === 204 || response.status === 205) return undefined as T

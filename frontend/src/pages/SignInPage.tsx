@@ -37,7 +37,7 @@ export default function SignInPage() {
 
   return (
     <>
-      <title>Sign in · Food Intelligence</title>
+      <title>Sign in · Little Kitchen</title>
       <PageHeader eyebrow="Your account" icon="users" title="Sign in" description="Save favorite recipes and keep your meal plans." />
       <Container className="py-10 sm:py-12">
         <form onSubmit={handleSubmit} noValidate className={cn(cardClasses, 'mx-auto max-w-md space-y-5 p-6 sm:p-8')} aria-busy={busy}>

@@ -43,7 +43,7 @@ export default function RegisterPage() {
 
   return (
     <>
-      <title>Create an account · Food Intelligence</title>
+      <title>Create an account · Little Kitchen</title>
       <PageHeader eyebrow="Your account" icon="users" title="Create an account"
         description="An account keeps your favorite recipes and meal plans. Only your email address is stored." />
       <Container className="py-10 sm:py-12">
