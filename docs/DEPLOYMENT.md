@@ -103,7 +103,7 @@ production is populated"). Never restore a local dump there: local databases con
 3. **Model:** `GEMINI_MODEL` is `gemini-3.5-flash-lite` by default. Change it only to another model listed with a
    free tier at https://ai.google.dev/gemini-api/docs/pricing.
 4. **Deploy and check:** search the live site with ingredients that have few TheMealDB matches, press **Generate
-   recipes with AI** once, and check the results are labelled AI-generated.
+   recipes** once, and check the results are labelled AI-generated.
    - **Without a key:** the message is "AI recipe generation isn't set up on this server."
    - **Quota used up:** "The free AI quota is used up for now…"
 5. **Your exact free limits:** they are shown in AI Studio (the rate-limit docs page lists none). Daily quotas reset

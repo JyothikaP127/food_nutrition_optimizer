@@ -38,10 +38,10 @@ describe('External recipes on Find Recipes', () => {
   it('offers AI generation only when matches are few, and never calls the AI on its own', async () => {
     const api = setup({ '/api/mealdb/search': () => mealDbSearch({ full_matches: 1 }) })
     const view = renderAt('/recipes?ingredient=chicken&ingredient=garlic')
-    expect(await screen.findByRole('button', { name: 'Generate recipes with AI' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Generate recipes' })).toBeInTheDocument()
     view.unmount()
     renderAt('/recipes?ingredient=chicken&ingredient=garlic') // a "refresh"
-    await screen.findByRole('button', { name: 'Generate recipes with AI' })
+    await screen.findByRole('button', { name: 'Generate recipes' })
     expect(api.callsTo('/api/ai/recipes')).toHaveLength(0)
   })
 
@@ -49,7 +49,7 @@ describe('External recipes on Find Recipes', () => {
     setup({ '/api/mealdb/search': () => mealDbSearch({ full_matches: 3 }) })
     renderAt('/recipes?ingredient=chicken&ingredient=garlic')
     await screen.findByRole('link', { name: 'Fixture teriyaki chicken' })
-    expect(screen.queryByRole('button', { name: 'Generate recipes with AI' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Generate recipes' })).toBeNull()
   })
 
   it('generates on request and labels the results AI-generated', async () => {
@@ -57,7 +57,7 @@ describe('External recipes on Find Recipes', () => {
     const user = userEvent.setup()
     renderAt('/recipes?ingredient=chicken&ingredient=garlic')
     expect(await screen.findByText(/TheMealDB has no recipes listed/)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Generate recipes with AI' }))
+    await user.click(screen.getByRole('button', { name: 'Generate recipes' }))
     const title = await screen.findByRole('heading', { name: 'Fixture garlic chicken stir-fry' })
     const card = title.closest('article')!
     expect(within(card).getByText('AI-generated')).toBeInTheDocument()
@@ -81,7 +81,7 @@ describe('External recipes on Find Recipes', () => {
     })
     const user = userEvent.setup()
     renderAt('/recipes?ingredient=chicken')
-    await user.click(await screen.findByRole('button', { name: 'Generate recipes with AI' }))
+    await user.click(await screen.findByRole('button', { name: 'Generate recipes' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('The free AI quota is used up for now.')
     expect(screen.getByRole('link', { name: 'Fixture teriyaki chicken' })).toBeInTheDocument()
   })
@@ -95,7 +95,7 @@ describe('External recipes on Find Recipes', () => {
     renderAt('/recipes?ingredient=chicken')
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('TheMealDB took too long to answer.')
-    expect(screen.getByRole('button', { name: 'Generate recipes with AI' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Generate recipes' })).toBeInTheDocument()
     await user.click(within(alert).getByRole('button', { name: 'Retry TheMealDB search' }))
     await waitFor(() => expect(screen.getByRole('link', { name: 'Fixture teriyaki chicken' })).toBeInTheDocument())
   })

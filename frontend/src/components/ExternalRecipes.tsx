@@ -23,7 +23,7 @@ const MEALDB_MAX_INGREDIENTS = 5
 const ENOUGH_FULL_MATCHES = 3
 
 /** Existing recipes from TheMealDB for the searched ingredients, then (only when they are few) an explicit
- * "Generate recipes with AI" action. Nothing is generated automatically, so reloading the page never calls the AI. */
+ * "Generate recipes" action. Nothing is generated automatically, so reloading the page never calls the AI. */
 export function ExternalRecipeResults({ ingredients }: { ingredients: string[] }) {
   const key = ingredients.length ? `mealdb:${ingredients.join('|')}` : null
   const { state, reload } = useApi(key, (signal) => searchMealDb(ingredients, signal))
@@ -170,7 +170,7 @@ function AiSuggestions({ ingredients }: { ingredients: string[] }) {
       </p>
       <Button variant="accent" className="mt-4" onClick={generate} disabled={state.status === 'loading'}>
         <Icon name="sparkle" className="h-4 w-4" />
-        {state.status === 'success' ? 'Generate new suggestions' : 'Generate recipes with AI'}
+        {state.status === 'success' ? 'Generate new suggestions' : 'Generate recipes'}
       </Button>
 
       {state.status === 'loading' && (
